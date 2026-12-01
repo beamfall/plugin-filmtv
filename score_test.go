@@ -190,6 +190,28 @@ func TestSeasonZeroOrdinalsAreCarried(t *testing.T) {
 	}
 }
 
+// TestDecomposedAccentsScoreLikeComposed pins that a title spelled with
+// combining accents (the form macOS writes into file names) scores exactly as
+// the same title spelled with precomposed letters: the combining mark must not
+// split the word.
+func TestDecomposedAccentsScoreLikeComposed(t *testing.T) {
+	scorer := filmtv.NewScorer()
+	for _, tc := range []struct{ composed, decomposed string }{
+		{"Am\u00e9lie", "Ame\u0301lie"},
+		{"Caf\u00e9 Society", "Cafe\u0301 Society"},
+		{"Pok\u00e9mon", "Poke\u0301mon"},
+	} {
+		want := scorer.Score(sdk.Candidate{Title: tc.composed, Year: 2001}, sdk.ParsedMedia{Title: tc.composed, Year: 2001, Class: "movie"})
+		got := scorer.Score(sdk.Candidate{Title: tc.composed, Year: 2001}, sdk.ParsedMedia{Title: tc.decomposed, Year: 2001, Class: "movie"})
+		if got != want || got < filmtv.AutoApplyThreshold {
+			t.Errorf("decomposed %q vs composed %q scored %.4f, want %.4f", tc.decomposed, tc.composed, got, want)
+		}
+		if reverse := scorer.Score(sdk.Candidate{Title: tc.decomposed, Year: 2001}, sdk.ParsedMedia{Title: tc.composed, Year: 2001, Class: "movie"}); reverse != want {
+			t.Errorf("composed %q vs decomposed %q scored %.4f, want %.4f", tc.composed, tc.decomposed, reverse, want)
+		}
+	}
+}
+
 // TestPopularityDoesNotChangeScore pins that popularity is ranker-only: this
 // scorer handles title/year/ordinal confidence, while core breaks exact score
 // ties using Candidate.Popularity because it can see the whole candidate set.
