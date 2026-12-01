@@ -36,6 +36,38 @@ Example Episode,2024-03-05 06:07:08,,,98765
 	}
 }
 
+// TestParseTraktCSVIgnoresByteOrderMark pins that a UTF-8 byte order mark (the
+// prefix a spreadsheet's "CSV UTF-8" save writes) is not part of the first
+// header cell: otherwise a leading "watched_at" or "tmdb" column goes
+// unrecognized, losing its values (or, with no other recognized header, the
+// header row is read as data).
+func TestParseTraktCSVIgnoresByteOrderMark(t *testing.T) {
+	for _, header := range []string{"watched_at,tmdb,imdb,tvdb", "tmdb,watched_at"} {
+		input := "\ufeff" + header + "\n2024-03-04T05:06:07Z,12345,tt7654321,\n"
+		if header == "tmdb,watched_at" {
+			input = "\ufeff" + header + "\n12345,2024-03-04T05:06:07Z\n"
+		}
+		got, err := ParseTraktCSV(strings.NewReader(input))
+		if err != nil {
+			t.Fatalf("%q: ParseTraktCSV returned error: %v", header, err)
+		}
+		quoted, err := ParseTraktCSV(strings.NewReader("\ufeff\"" + strings.ReplaceAll(header, ",", "\",\"") + "\"\n" + strings.SplitN(input, "\n", 2)[1]))
+		if err != nil || len(quoted) != 1 {
+			t.Fatalf("%q: quoted header after BOM: %#v, %v", header, quoted, err)
+		}
+		if len(got) != 1 {
+			t.Fatalf("%q: got %d rows, want 1: %#v", header, len(got), got)
+		}
+		want := time.Date(2024, 3, 4, 5, 6, 7, 0, time.UTC)
+		if !got[0].WatchState.OccurredAt.Equal(want) {
+			t.Errorf("%q: watched_at = %v, want %v", header, got[0].WatchState.OccurredAt, want)
+		}
+		if len(got[0].ExternalIDs) == 0 || got[0].ExternalIDs[0].Scheme != SchemeTMDB || got[0].ExternalIDs[0].Value != "12345" {
+			t.Errorf("%q: external ids = %#v, want tmdb 12345 first", header, got[0].ExternalIDs)
+		}
+	}
+}
+
 // TestParseTraktCSVBoundsReadSize asserts an export exceeding maxTraktCSVBytes
 // is rejected with an explicit too-large error instead of being silently
 // truncated and parsed as if it were a smaller, valid export.

@@ -1,6 +1,7 @@
 package filmtv
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/csv"
@@ -66,7 +67,7 @@ func (s traktSource) Stream(
 	if err != nil {
 		return err
 	}
-	reader := csv.NewReader(io.LimitReader(f, maxTraktCSVBytes+1))
+	reader := csv.NewReader(skipByteOrderMark(io.LimitReader(f, maxTraktCSVBytes+1)))
 	reader.FieldsPerRecord = -1
 	reader.TrimLeadingSpace = true
 	first, err := reader.Read()
@@ -131,7 +132,7 @@ func ParseTraktCSV(r io.Reader) ([]sdk.ForeignItem, error) {
 		return nil, errTraktImportTooLarge
 	}
 
-	reader := csv.NewReader(bytes.NewReader(raw))
+	reader := csv.NewReader(skipByteOrderMark(bytes.NewReader(raw)))
 	reader.FieldsPerRecord = -1
 	reader.TrimLeadingSpace = true
 	rows, err := reader.ReadAll()
@@ -158,6 +159,18 @@ func ParseTraktCSV(r io.Reader) ([]sdk.ForeignItem, error) {
 		})
 	}
 	return items, nil
+}
+
+// skipByteOrderMark drops a leading UTF-8 byte order mark, which a
+// spreadsheet's "CSV UTF-8" save writes: left in, it joins the first header
+// cell (hiding a leading column) or, before a quoted cell, is a CSV syntax
+// error.
+func skipByteOrderMark(r io.Reader) io.Reader {
+	br := bufio.NewReader(r)
+	if prefix, err := br.Peek(3); err == nil && bytes.Equal(prefix, []byte{0xEF, 0xBB, 0xBF}) {
+		_, _ = br.Discard(3)
+	}
+	return br
 }
 
 type traktColumnMap struct {
