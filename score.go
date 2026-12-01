@@ -141,16 +141,20 @@ func noYearScore(title float64, unique bool) float64 {
 // The parse carries season in Sequence (decimal-compatible text) and
 // episode in Index; the candidate carries them as integers.
 func episodePenalty(parsed sdk.ParsedMedia, candidate sdk.Candidate) float64 {
-	parsedSeason := atoiSequence(parsed.Sequence)
-	if parsedSeason == 0 || parsed.Index == 0 {
+	// The parse writes Season 0 ("Specials") as Sequence "0" and no season as
+	// "", so text that starts with a digit is an ordinal even when it is 0.
+	parsedSeason, hasSeason := sequenceOrdinal(parsed.Sequence)
+	if !hasSeason || parsed.Index == 0 {
 		return 0
 	}
+	// A candidate ordinal of 0 is a genuine one (a Specials season) only when
+	// the source said so through the Present flag; a bare 0 is "not carried".
 	carriesSeason := candidate.Sequence != 0 || candidate.SequencePresent
 	carriesEpisode := candidate.Index != 0 || candidate.IndexPresent
 	if !carriesSeason && !carriesEpisode {
 		return showLevelPenalty
 	}
-	if candidate.Sequence == 0 || candidate.Index == 0 {
+	if !carriesSeason || !carriesEpisode {
 		return episodeMissingPenalty
 	}
 	if parsedSeason == candidate.Sequence && parsed.Index == candidate.Index {
@@ -159,17 +163,17 @@ func episodePenalty(parsed sdk.ParsedMedia, candidate sdk.Candidate) float64 {
 	return episodeMismatchPenalty
 }
 
-// atoiSequence parses a ParsedMedia.Sequence season token to its integer part,
-// returning 0 for empty or unparseable text (the non-signal case).
-func atoiSequence(s string) int {
-	n := 0
+// sequenceOrdinal parses a ParsedMedia.Sequence season token to its integer
+// part. ok is false for empty or non-numeric text (no season), and true for
+// "0", which is Season 0.
+func sequenceOrdinal(s string) (n int, ok bool) {
 	for _, r := range s {
 		if r < '0' || r > '9' {
 			break
 		}
-		n = n*10 + int(r-'0')
+		n, ok = n*10+int(r-'0'), true
 	}
-	return n
+	return n, ok
 }
 
 // clampUnit pins a score to the [0,1] contract range.
