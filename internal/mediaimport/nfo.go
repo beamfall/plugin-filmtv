@@ -23,6 +23,9 @@ var (
 // files. Unknown elements are ignored.
 func ParseNFO(r io.Reader) (ParseHint, error) {
 	decoder := xml.NewDecoder(r)
+	// A declared single-byte encoding is valid XML, so it must not discard the
+	// whole hint (ParseNFODocument reads the same files).
+	decoder.CharsetReader = nfoCharsetReader
 	var hint ParseHint
 	var current string
 	var uniqueIDType string

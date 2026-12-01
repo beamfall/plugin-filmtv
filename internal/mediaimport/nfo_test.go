@@ -121,6 +121,24 @@ func TestParseNFORejectsMalformedXML(t *testing.T) {
 	}
 }
 
+// TestParseNFOReadsDeclaredSingleByteEncodings pins that an NFO declaring
+// ISO-8859-1 or Windows-1252 (valid XML that Kodi-era tools write) yields its
+// hint instead of failing the decode with "CharsetReader is nil".
+func TestParseNFOReadsDeclaredSingleByteEncodings(t *testing.T) {
+	for _, encoding := range []string{"ISO-8859-1", "windows-1252"} {
+		input := "<?xml version=\"1.0\" encoding=\"" + encoding + "\"?>\n" +
+			"<movie><title>Am\xe9lie</title><year>2001</year><uniqueid type=\"imdb\">tt0211915</uniqueid></movie>"
+		hint, err := ParseNFO(strings.NewReader(input))
+		if err != nil {
+			t.Fatalf("%s: ParseNFO() error = %v", encoding, err)
+		}
+		if hint.Title != "Am\u00e9lie" || hint.Year != 2001 {
+			t.Errorf("%s: title %q year %d, want Am\u00e9lie 2001", encoding, hint.Title, hint.Year)
+		}
+		assertExternalIDs(t, hint.ExternalIDs, []ExternalID{{Source: "imdb", ID: "tt0211915"}})
+	}
+}
+
 func TestParseNFOExtractsURLOnlyProviderID(t *testing.T) {
 	hint, err := ParseNFO(strings.NewReader("https://www.themoviedb.org/movie/603"))
 	if err != nil {
