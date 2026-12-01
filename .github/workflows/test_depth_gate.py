@@ -501,7 +501,7 @@ EXPECTED_JOB_STEPS = {
         "bounded parser fuzz",
     ),
 }
-EXPECTED_WORKFLOW_FINGERPRINT = "d7ed5be515996965b7e032df97f2f4a20dc3adace76fade721a152e4d68539aa"
+EXPECTED_WORKFLOW_FINGERPRINT = "e38b8abe2cb45a60aaf6aa8474f01a0517638ec8b5afa24be02a98076363aae9"
 
 
 def workflow_fingerprint(document: dict[str, object]) -> str:
