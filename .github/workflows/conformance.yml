@@ -21,10 +21,10 @@ permissions: {}
 
 jobs:
   fast-conformance:
-    permissions:
-      contents: read
     name: fast conformance
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout plugin
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -66,9 +66,9 @@ jobs:
           working-directory: beamfall-plugin-filmtv
 
   race:
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-    runs-on: ubuntu-latest
     steps:
       - name: Checkout plugin
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -116,8 +116,6 @@ jobs:
   # every discovered target bounded scheduled time without adding live provider
   # calls or a serial fuzz tail to the pull-request gate.
   fuzz:
-    permissions:
-      contents: read
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -137,6 +135,8 @@ jobs:
             target: FuzzParseWatchStates
           - package: ./internal/foreignimport
             target: FuzzReadForeignWatchRows
+    permissions:
+      contents: read
     steps:
       - name: Checkout plugin
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
