@@ -3,7 +3,7 @@ module github.com/beamfall/plugin-filmtv
 go 1.27.4
 
 require (
-	github.com/beamfall/plugin-sdk v0.4.10
+	github.com/beamfall/plugin-sdk v0.5.0
 	golang.org/x/text v0.44.0
 	modernc.org/sqlite v1.53.0
 )
