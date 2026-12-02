@@ -80,6 +80,19 @@ func TestParseNFOFileBoundsReadSize(t *testing.T) {
 	}
 }
 
+func TestParseNFOFileRejectsOversizedSidecarWithCompletePrefix(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "metadata.nfo")
+	prefix := "<" + nfoFilmRoot + "><title>Complete</title></" + nfoFilmRoot + ">"
+	for _, size := range []int{maxNFOFileBytes, maxNFOFileBytes + 1} {
+		write(t, path, prefix+strings.Repeat(" ", size-len(prefix)))
+		hint, ok := parseNFOFile(path)
+		if want := size == maxNFOFileBytes; ok != want || want && hint.Title != "Complete" {
+			t.Errorf("parseNFOFile at %d bytes = %+v, %t; want ok = %t", size, hint, ok, want)
+		}
+	}
+}
+
 // TestWalkNFOTreeSkipsUnreadableNonRootFile asserts that a non-root file the
 // walk cannot read (permission denied, a vanished entry, ...) is skipped —
 // dropped from the result, not fatal to the rest of the walk — matching the

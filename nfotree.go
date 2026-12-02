@@ -134,8 +134,9 @@ func parseNFOFile(path string) (mediaimport.ParseHint, bool) {
 		return mediaimport.ParseHint{}, false
 	}
 	defer func() { _ = f.Close() }()
-	hint, err := mediaimport.ParseNFO(io.LimitReader(f, maxNFOFileBytes))
-	if err != nil {
+	input := &io.LimitedReader{R: f, N: maxNFOFileBytes + 1}
+	hint, err := mediaimport.ParseNFO(input)
+	if err != nil || input.N == 0 {
 		return mediaimport.ParseHint{}, false
 	}
 	return hint, true
