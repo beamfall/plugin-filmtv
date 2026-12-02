@@ -142,6 +142,76 @@ func TestSeasonEpisodeAgreement(t *testing.T) {
 	}
 }
 
+// TestSeasonZeroOrdinalsAreCarried pins that a genuine ordinal 0 (Season 0
+// "Specials") is an ordinal, not "no ordinal": the SDK's SequencePresent and
+// IndexPresent flags exist so a scorer can tell the two apart. A regular
+// episode that disagrees with a Specials candidate (or a Specials file that
+// disagrees with a regular candidate) is a wrong-episode match and must sink
+// below the auto-apply bar like any other disagreement.
+func TestSeasonZeroOrdinalsAreCarried(t *testing.T) {
+	scorer := filmtv.NewScorer()
+	regular := sdk.ParsedMedia{Title: "Some Show", Year: 2010, Class: "episode", Sequence: "1", Index: 3}
+	special := sdk.ParsedMedia{Title: "Some Show", Year: 2010, Class: "episode", Sequence: "0", Index: 3}
+	cases := []struct {
+		name          string
+		cand          sdk.Candidate
+		parsed        sdk.ParsedMedia
+		wantAutoApply bool
+	}{
+		{
+			name:   "season 1 file vs Specials candidate is a mismatch",
+			cand:   sdk.Candidate{Title: "Some Show", Year: 2010, Sequence: 0, SequencePresent: true, Index: 3, IndexPresent: true},
+			parsed: regular,
+		},
+		{
+			name:   "Specials file vs season 1 candidate is a mismatch",
+			cand:   sdk.Candidate{Title: "Some Show", Year: 2010, Sequence: 1, Index: 3},
+			parsed: special,
+		},
+		{
+			name:   "season 1 file vs episode 0 candidate is a mismatch",
+			cand:   sdk.Candidate{Title: "Some Show", Year: 2010, Sequence: 1, SequencePresent: true, Index: 0, IndexPresent: true},
+			parsed: regular,
+		},
+		{
+			name:          "Specials file vs matching Specials candidate auto-applies",
+			cand:          sdk.Candidate{Title: "Some Show", Year: 2010, Sequence: 0, SequencePresent: true, Index: 3, IndexPresent: true},
+			parsed:        special,
+			wantAutoApply: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			score := scorer.Score(tc.cand, tc.parsed)
+			if got := score >= filmtv.AutoApplyThreshold; got != tc.wantAutoApply {
+				t.Errorf("score=%.4f autoApply=%v, want %v", score, got, tc.wantAutoApply)
+			}
+		})
+	}
+}
+
+// TestDecomposedAccentsScoreLikeComposed pins that a title spelled with
+// combining accents (the form macOS writes into file names) scores exactly as
+// the same title spelled with precomposed letters: the combining mark must not
+// split the word.
+func TestDecomposedAccentsScoreLikeComposed(t *testing.T) {
+	scorer := filmtv.NewScorer()
+	for _, tc := range []struct{ composed, decomposed string }{
+		{"Am\u00e9lie", "Ame\u0301lie"},
+		{"Caf\u00e9 Society", "Cafe\u0301 Society"},
+		{"Pok\u00e9mon", "Poke\u0301mon"},
+	} {
+		want := scorer.Score(sdk.Candidate{Title: tc.composed, Year: 2001}, sdk.ParsedMedia{Title: tc.composed, Year: 2001, Class: "movie"})
+		got := scorer.Score(sdk.Candidate{Title: tc.composed, Year: 2001}, sdk.ParsedMedia{Title: tc.decomposed, Year: 2001, Class: "movie"})
+		if got != want || got < filmtv.AutoApplyThreshold {
+			t.Errorf("decomposed %q vs composed %q scored %.4f, want %.4f", tc.decomposed, tc.composed, got, want)
+		}
+		if reverse := scorer.Score(sdk.Candidate{Title: tc.decomposed, Year: 2001}, sdk.ParsedMedia{Title: tc.composed, Year: 2001, Class: "movie"}); reverse != want {
+			t.Errorf("composed %q vs decomposed %q scored %.4f, want %.4f", tc.composed, tc.decomposed, reverse, want)
+		}
+	}
+}
+
 // TestPopularityDoesNotChangeScore pins that popularity is ranker-only: this
 // scorer handles title/year/ordinal confidence, while core breaks exact score
 // ties using Candidate.Popularity because it can see the whole candidate set.
