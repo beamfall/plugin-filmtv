@@ -530,6 +530,26 @@ func TestNFOLookupErrorIsUnreadable(t *testing.T) {
 	}
 }
 
+func TestNonRegularSidecarIsUnreadable(t *testing.T) {
+	dir := t.TempDir()
+	media := filepath.Join(dir, "Film.mkv")
+	writeNFO(t, media, "")
+	if err := os.Mkdir(filepath.Join(dir, "Film.nfo"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writeNFO(t, filepath.Join(dir, nfoFilmRoot+".nfo"), "<"+nfoFilmRoot+"><title>Folder fallback</title><playcount>1</playcount></"+nfoFilmRoot+">")
+
+	if got := LocalNFOHydration(media); !got.Unreadable || got.Signature != "" {
+		t.Errorf("plan for a non-regular sidecar = %+v, want Unreadable", got)
+	}
+	if signature, err := NFOSignature(media); err == nil {
+		t.Errorf("NFOSignature = %q, nil; want an error", signature)
+	}
+	if state, err := nfoWatchState(media); err == nil {
+		t.Errorf("nfoWatchState = %+v, nil; want an error", state)
+	}
+}
+
 // TestDanglingNFOSymlinkIsUnreadable: a sidecar symlink whose target moved is
 // unreadable, never a removal that would release local ownership (Codex r2).
 func TestDanglingNFOSymlinkIsUnreadable(t *testing.T) {

@@ -184,6 +184,47 @@ func TestSingleByteReaderFillsSmallBuffers(t *testing.T) {
 	}
 }
 
+type oneShotEncodingError struct {
+	sent bool
+	err  error
+}
+
+func (r *oneShotEncodingError) Read(p []byte) (int, error) {
+	if r.sent {
+		return 0, io.EOF
+	}
+	r.sent = true
+	p[0] = 'x'
+	return 1, r.err
+}
+
+func TestSingleByteReaderPreservesErrorWithPartialData(t *testing.T) {
+	readErr := errors.New("interrupted source")
+	reader, err := nfoCharsetReader("latin1", &oneShotEncodingError{err: readErr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(reader)
+	if string(out) != "x" || !errors.Is(err, readErr) {
+		t.Fatalf("read = %q, %v; want decoded data and its source error", out, err)
+	}
+}
+
+func BenchmarkWindows1252NFOTranscode(b *testing.B) {
+	input := bytes.Repeat([]byte{'N', 0xE9, 0x80, ' '}, 16<<10)
+	b.SetBytes(int64(len(input)))
+	b.ReportAllocs()
+	for b.Loop() {
+		reader, err := nfoCharsetReader("windows-1252", bytes.NewReader(input))
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := io.Copy(io.Discard, reader); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func TestParseNFODateRejectsImplausibleValues(t *testing.T) {
 	for _, value := range []string{"", "0000-00-00", "1601-01-01", "soon"} {
 		if _, ok := parseNFODate(value); ok {

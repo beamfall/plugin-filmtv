@@ -229,6 +229,8 @@ func isExtraStem(stem string) bool {
 // errNFODangling reports a sidecar symlink whose target is gone.
 var errNFODangling = errors.New("nfo symlink target is missing")
 
+var errNFONotRegular = errors.New("nfo sidecar is not a regular file")
+
 // isRegularFile reports whether path names a regular file. Only a clean
 // not-found, or a path the system refuses as too long (no file can live
 // there), is false with no error: any other failure is returned, so a sidecar
@@ -238,7 +240,10 @@ func isRegularFile(path string) (bool, error) {
 	info, err := os.Stat(path)
 	switch {
 	case err == nil:
-		return info.Mode().IsRegular(), nil
+		if !info.Mode().IsRegular() {
+			return false, errNFONotRegular
+		}
+		return true, nil
 	case errors.Is(err, fs.ErrNotExist):
 		_, lerr := os.Lstat(path)
 		switch {

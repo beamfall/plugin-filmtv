@@ -422,31 +422,30 @@ var cp1252High = [32]rune{
 type singleByteReader struct {
 	src     *bufio.Reader
 	cp1252  bool
-	pending []byte
+	pending [utf8.UTFMax]byte
+	start   int
+	end     int
 }
 
 func (r *singleByteReader) Read(p []byte) (int, error) {
 	n := 0
 	for n < len(p) {
-		if len(r.pending) > 0 {
-			copied := copy(p[n:], r.pending)
-			r.pending = r.pending[copied:]
+		if r.start < r.end {
+			copied := copy(p[n:], r.pending[r.start:r.end])
+			r.start += copied
 			n += copied
 			continue
 		}
 		b, err := r.src.ReadByte()
 		if err != nil {
-			if n > 0 {
-				return n, nil
-			}
-			return 0, err
+			return n, err
 		}
 		ch := rune(b)
 		if r.cp1252 && b >= 0x80 && b <= 0x9F {
 			ch = cp1252High[b-0x80]
 		}
-		var buf [utf8.UTFMax]byte
-		r.pending = append(r.pending[:0], buf[:utf8.EncodeRune(buf[:], ch)]...)
+		r.start = 0
+		r.end = utf8.EncodeRune(r.pending[:], ch)
 	}
 	return n, nil
 }
