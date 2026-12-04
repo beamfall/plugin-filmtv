@@ -326,10 +326,11 @@ func Bundle() sdk.Bundle {
 			{
 				// One Kind for all humans; the credit relation's attributes
 				// distinguish actor/director/writer.
-				Name:              "person",
-				DisplayName:       sdk.LocaleString{"en": "Person", "fr": "Personne"},
-				PluralDisplayName: sdk.LocaleString{"en": "People", "fr": "Personnes"},
-				Archetype:         "person",
+				Name:               "person",
+				DisplayName:        sdk.LocaleString{"en": "Person", "fr": "Personne"},
+				PluralDisplayName:  sdk.LocaleString{"en": "People", "fr": "Personnes"},
+				Archetype:          "person",
+				FullTextSearchable: true,
 				Fields: []sdk.FieldSpec{
 					{Name: "birth-date", Type: "date",
 						Label: sdk.LocaleString{"en": "Birth Date", "fr": "Date de naissance"}},
@@ -371,10 +372,11 @@ func Bundle() sdk.Bundle {
 			{
 				// One category Kind for production companies and networks;
 				// the function field carries the distinction.
-				Name:              "studio",
-				DisplayName:       sdk.LocaleString{"en": "Studio", "fr": "Studio"},
-				PluralDisplayName: sdk.LocaleString{"en": "Studios", "fr": "Studios"},
-				Archetype:         "category",
+				Name:               "studio",
+				DisplayName:        sdk.LocaleString{"en": "Studio", "fr": "Studio"},
+				PluralDisplayName:  sdk.LocaleString{"en": "Studios", "fr": "Studios"},
+				Archetype:          "category",
+				FullTextSearchable: true,
 				Fields: []sdk.FieldSpec{
 					{Name: "function", Type: "text", Filterable: true,
 						Label: sdk.LocaleString{"en": "Function", "fr": "Fonction"}},
@@ -389,10 +391,11 @@ func Bundle() sdk.Bundle {
 				},
 			},
 			{
-				Name:              "genre",
-				DisplayName:       sdk.LocaleString{"en": "Genre", "fr": "Genre"},
-				PluralDisplayName: sdk.LocaleString{"en": "Genres", "fr": "Genres"},
-				Archetype:         "category",
+				Name:               "genre",
+				DisplayName:        sdk.LocaleString{"en": "Genre", "fr": "Genre"},
+				PluralDisplayName:  sdk.LocaleString{"en": "Genres", "fr": "Genres"},
+				Archetype:          "category",
+				FullTextSearchable: true,
 				Relations: []sdk.RelationSpec{
 					// Genre → Media: the per-item genre link identification
 					// hydrates from TMDB's genres list.
