@@ -116,3 +116,16 @@ func TestBundleLabelMaps(t *testing.T) {
 		t.Fatalf("LabelMaps = %#v, want %#v", got, want)
 	}
 }
+
+func TestCatalogSearchIncludesPeopleStudiosAndGenres(t *testing.T) {
+	want := map[string]bool{"person": true, "studio": true, "genre": true}
+	for _, kind := range filmtv.Bundle().EntityKinds {
+		if want[kind.Name] && !kind.FullTextSearchable {
+			t.Errorf("%s is missing the catalog search opt-in", kind.Name)
+		}
+		delete(want, kind.Name)
+	}
+	if len(want) != 0 {
+		t.Fatalf("catalog search kinds missing from the bundle: %v", want)
+	}
+}
