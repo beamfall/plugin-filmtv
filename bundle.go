@@ -85,7 +85,7 @@ func Bundle() sdk.Bundle {
 	return sdk.Bundle{
 		ID:          PluginID,
 		Version:     "0.1.4",
-		SDKFloor:    "0.7.0",
+		SDKFloor:    "0.7.1",
 		SDKCeiling:  "0.7.1",
 		PlayerSpecs: playerSpecs(),
 		DisplayName: sdk.LocaleString{"en": "Film & TV", "fr": "Films et séries"},
