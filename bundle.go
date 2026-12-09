@@ -85,8 +85,9 @@ func Bundle() sdk.Bundle {
 	return sdk.Bundle{
 		ID:          PluginID,
 		Version:     "0.1.4",
-		SDKFloor:    "0.4.7",
-		SDKCeiling:  "0.6.0",
+		SDKFloor:    "0.7.0",
+		SDKCeiling:  "0.7.0",
+		PlayerSpecs: playerSpecs(),
 		DisplayName: sdk.LocaleString{"en": "Film & TV", "fr": "Films et séries"},
 		// Per-item display labels key off the typed Media field
 		// `class: movie | episode`; MediaLabel stays the class-neutral
