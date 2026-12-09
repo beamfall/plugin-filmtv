@@ -86,7 +86,7 @@ func Bundle() sdk.Bundle {
 		ID:          PluginID,
 		Version:     "0.1.4",
 		SDKFloor:    "0.7.0",
-		SDKCeiling:  "0.7.0",
+		SDKCeiling:  "0.7.1",
 		PlayerSpecs: playerSpecs(),
 		DisplayName: sdk.LocaleString{"en": "Film & TV", "fr": "Films et séries"},
 		// Per-item display labels key off the typed Media field
