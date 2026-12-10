@@ -1050,6 +1050,41 @@ func Bundle() sdk.Bundle {
 			{Value: "mixed", Default: true,
 				DisplayName: sdk.LocaleString{"en": "Mixed", "fr": "Mixte"}},
 		},
+		// Plugin-declared library types (ADR-0248, CORE-4020): expose Films
+		// and TV shows as distinct folder-backed library choices, each bound
+		// to its corresponding FamilyScope above.
+		LibraryTypes: []sdk.LibraryTypeSpec{
+			{
+				ID:          "films",
+				DisplayName: sdk.LocaleString{"en": "Films", "fr": "Films"},
+				Description: sdk.LocaleString{
+					"en": "Movies, with posters, cast and trailers.",
+					"fr": "Des films, avec affiches, distribution et bandes-annonces.",
+				},
+				Icon:        "film",
+				Group:       sdk.LibraryGroupLocal,
+				FamilyScope: "films",
+				Setup: sdk.LibrarySetupSpec{
+					Kind:    sdk.LibrarySetupFolder,
+					Folders: sdk.LibraryFolderRange{Min: 1, Max: 0},
+				},
+			},
+			{
+				ID:          "tvshows",
+				DisplayName: sdk.LocaleString{"en": "TV shows", "fr": "Séries"},
+				Description: sdk.LocaleString{
+					"en": "Series sorted into seasons and episodes.",
+					"fr": "Des séries classées par saisons et épisodes.",
+				},
+				Icon:        "tv",
+				Group:       sdk.LibraryGroupLocal,
+				FamilyScope: "tvshows",
+				Setup: sdk.LibrarySetupSpec{
+					Kind:    sdk.LibrarySetupFolder,
+					Folders: sdk.LibraryFolderRange{Min: 1, Max: 0},
+				},
+			},
+		},
 		LabelMaps: []sdk.LabelMapSpec{
 			{Label: "action", Tag: "action"},
 			{Label: "comedy", Tag: "comedy"},

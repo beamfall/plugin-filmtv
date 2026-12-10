@@ -716,6 +716,85 @@ func TestHomeHasNoMovieOnlyRail(t *testing.T) {
 	}
 }
 
+// TestLibraryTypes pins the plugin-declared library types (ADR-0248, CORE-4020):
+// the bundle validates cleanly and exposes films and tvshows with folder setup
+// and their matching family scopes.
+func TestLibraryTypes(t *testing.T) {
+	b := filmtv.Bundle()
+	if err := sdk.ValidateBundle(b); err != nil {
+		t.Fatalf("ValidateBundle: %v", err)
+	}
+	if len(b.LibraryTypes) != 2 {
+		t.Fatalf("len(Bundle().LibraryTypes) = %d, want 2", len(b.LibraryTypes))
+	}
+
+	want := []struct {
+		id          string
+		icon        string
+		group       string
+		familyScope string
+		setupKind   string
+		folders     sdk.LibraryFolderRange
+		displayName sdk.LocaleString
+		description sdk.LocaleString
+	}{
+		{
+			id:          "films",
+			icon:        "film",
+			group:       sdk.LibraryGroupLocal,
+			familyScope: "films",
+			setupKind:   sdk.LibrarySetupFolder,
+			folders:     sdk.LibraryFolderRange{Min: 1, Max: 0},
+			displayName: sdk.LocaleString{"en": "Films", "fr": "Films"},
+			description: sdk.LocaleString{
+				"en": "Movies, with posters, cast and trailers.",
+				"fr": "Des films, avec affiches, distribution et bandes-annonces.",
+			},
+		},
+		{
+			id:          "tvshows",
+			icon:        "tv",
+			group:       sdk.LibraryGroupLocal,
+			familyScope: "tvshows",
+			setupKind:   sdk.LibrarySetupFolder,
+			folders:     sdk.LibraryFolderRange{Min: 1, Max: 0},
+			displayName: sdk.LocaleString{"en": "TV shows", "fr": "Séries"},
+			description: sdk.LocaleString{
+				"en": "Series sorted into seasons and episodes.",
+				"fr": "Des séries classées par saisons et épisodes.",
+			},
+		},
+	}
+
+	for _, tc := range want {
+		got, ok := sdk.LibraryTypeByID(b, tc.id)
+		if !ok {
+			t.Fatalf("LibraryTypeByID(%q): not found", tc.id)
+		}
+		if got.Icon != tc.icon {
+			t.Errorf("library type %q Icon = %q, want %q", tc.id, got.Icon, tc.icon)
+		}
+		if got.Group != tc.group {
+			t.Errorf("library type %q Group = %q, want %q", tc.id, got.Group, tc.group)
+		}
+		if got.FamilyScope != tc.familyScope {
+			t.Errorf("library type %q FamilyScope = %q, want %q", tc.id, got.FamilyScope, tc.familyScope)
+		}
+		if got.Setup.Kind != tc.setupKind {
+			t.Errorf("library type %q Setup.Kind = %q, want %q", tc.id, got.Setup.Kind, tc.setupKind)
+		}
+		if got.Setup.Folders != tc.folders {
+			t.Errorf("library type %q Setup.Folders = %+v, want %+v", tc.id, got.Setup.Folders, tc.folders)
+		}
+		if !reflect.DeepEqual(got.DisplayName, tc.displayName) {
+			t.Errorf("library type %q DisplayName = %v, want %v", tc.id, got.DisplayName, tc.displayName)
+		}
+		if !reflect.DeepEqual(got.Description, tc.description) {
+			t.Errorf("library type %q Description = %v, want %v", tc.id, got.Description, tc.description)
+		}
+	}
+}
+
 // CORE-3066: the home is the Library's recommendations. Browsing every Media
 // (per class or all of them) is Core's Library tab, so the home declares no
 // grid, no filter bar and no unnarrowed all-items Source.
