@@ -1953,7 +1953,9 @@ func folderSpellsSeries(folder string, folderYear int, file string) bool {
 			continue
 		}
 		_, region := regionAliases[w]
-		if !(region && folderYear > 0) && !(i < at[0] && releaseTag(w)) {
+		datedRegion := region && folderYear > 0
+		leadingTag := i < at[0] && releaseTag(w)
+		if !datedRegion && !leadingTag {
 			return false
 		}
 	}
