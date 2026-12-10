@@ -280,11 +280,19 @@ func normalizeTitle(s string) string {
 	// Decomposing first turns every accent, composed or as macOS writes it
 	// ("Ame" + U+0301 + "lie"), into a combining mark that is then dropped,
 	// so the mark never reads as punctuation that splits the word.
+	var base rune
 	for _, r := range strings.ToLower(norm.NFD.String(s)) {
+		if !unicode.Is(unicode.Mn, r) {
+			base = r
+		}
 		switch {
-		case unicode.Is(unicode.Mn, r):
+		case unicode.Is(unicode.Mn, r) && foldsAccents(base):
 			// An accent folds away: release names drop it ("JonBenet") where
 			// the provider keeps it ("JonBenét"), CORE-4050.
+		case unicode.Is(unicode.Mn, r):
+			// Elsewhere the mark makes a different letter (kana voicing,
+			// "ガンダム" is not "カンタム"): it stays with its letter.
+			b.WriteRune(r)
 		case r == '&':
 			// "Key & Peele" and "Key and Peele" are one title.
 			b.WriteString(" and ")
@@ -310,6 +318,13 @@ func normalizeTitle(s string) string {
 		joined = append(joined, w)
 	}
 	return strings.Join(joined, " ")
+}
+
+// foldsAccents reports whether a combining mark on base is an accent a
+// release name may drop: Latin, Greek and Cyrillic letters, and the vowel
+// points of Hebrew and Arabic.
+func foldsAccents(base rune) bool {
+	return unicode.In(base, unicode.Latin, unicode.Greek, unicode.Cyrillic, unicode.Hebrew, unicode.Arabic)
 }
 
 // isApostrophe reports whether r is one of the marks titles use as an

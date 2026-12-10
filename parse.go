@@ -7,6 +7,7 @@ package filmtv
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -432,7 +433,7 @@ func parseName(path string) (nameParse, bool) {
 		// Behaving (Very) Badly", "The Office (US)", "The Office (2005)"):
 		// the folder is the series as the owner named it, so it wins when the
 		// file's series is that title with words left out (CORE-4050).
-		if series, folderYear := seriesFromFolders(path); series != "" && folderSpellsSeries(series, parsed.Title) {
+		if series, folderYear := seriesFromFolders(path); series != "" && folderSpellsSeries(series, folderYear, parsed.Title) {
 			parsed.Title = series
 			if parsed.Year == 0 {
 				parsed.Year = folderYear
@@ -1878,55 +1879,80 @@ func numericText(s string) string {
 }
 
 // maxFolderExtraWords bounds how many words a show folder and the file's
-// series name may differ by and still be read as one series: a dropped
-// "(Very)" or "(US)" is one word, a collection folder many.
+// series name may differ by and still be read as one series.
 const maxFolderExtraWords = 2
 
-// folderSpellsSeries reports whether folder, a show folder's series name,
-// names the same series as file, the series name in the file's own name, so
-// the folder's spelling should win. Words compare as the scorer compares
-// titles (case, accents and punctuation folded). It holds when:
+// reBracketedWords finds the bracketed parts of a folder name ("(Very)").
+var reBracketedWords = regexp.MustCompile(`[(\[]([^()\[\]]*)[)\]]`)
+
+// folderSpellsSeries reports whether folder, a show folder's series name
+// (folderYear its year, 0 when it has none), names the same series as file,
+// the series name in the file's own name, so the folder's spelling should
+// win. Words compare as the scorer compares titles. It holds when:
 //
-//   - the names are the same words, so the folder's year still applies;
-//   - the file's words appear in the folder in order with at most
-//     maxFolderExtraWords more ("Dogs.Behaving.Badly" in "Dogs Behaving
-//     (Very) Badly");
-//   - the folder's words appear in the file in order and every extra word in
-//     the file is a country code or a release tag in front of the series
-//     ("yellowstone.us", "gi6-yellowstone" in "Yellowstone (2018)"). Any other
-//     extra word after the series is part of a different name
-//     ("Star.Trek.Discovery" in "Star Trek"; "Space.1999" in a "Space 1999"
-//     folder, which reads as "Space" from 1999),
-//     so the file keeps its own.
-func folderSpellsSeries(folder, file string) bool {
+//   - the file's words appear in the folder in order and every folder word
+//     the file lacks is bracketed in the folder name ("Dogs.Behaving.Badly" in
+//     "Dogs Behaving (Very) Badly"); an unbracketed extra ("Friends Complete
+//     Series", "Sherlock BBC") is a collection or a note, not the title;
+//   - the folder's words, not only a country code, appear in the file in
+//     order and every extra file word is a release tag in front of the series
+//     ("gi6-yellowstone") or a country code the folder's year makes redundant
+//     ("yellowstone.us" in "Yellowstone (2018)"). Any other extra word keeps
+//     the file's name: it is a spin-off ("Fear.the.Walking.Dead" in "The
+//     Walking Dead"), a word of the title ("The.Simpsons" in "Simpsons") or a
+//     country that tells versions apart ("The.Office.UK" in "The Office").
+func folderSpellsSeries(folder string, folderYear int, file string) bool {
 	f, s := strings.Fields(normalizeTitle(folder)), strings.Fields(normalizeTitle(file))
 	if len(f) == 0 || len(s) == 0 {
 		return false
 	}
 	if len(f) >= len(s) {
-		return len(f)-len(s) <= maxFolderExtraWords && subsequence(s, f) != nil
+		if len(f)-len(s) > maxFolderExtraWords {
+			return false
+		}
+		at := subsequence(s, f)
+		if at == nil {
+			return false
+		}
+		bracketed := map[string]bool{}
+		for _, m := range reBracketedWords.FindAllStringSubmatch(folder, -1) {
+			for _, w := range strings.Fields(normalizeTitle(m[1])) {
+				bracketed[w] = true
+			}
+		}
+		for i, w := range f {
+			if !slices.Contains(at, i) && !bracketed[w] {
+				return false
+			}
+		}
+		return true
 	}
-	if len(s)-len(f) > maxFolderExtraWords {
+	if len(s)-len(f) > maxFolderExtraWords || !slices.ContainsFunc(f, func(w string) bool {
+		_, region := regionAliases[w]
+		return !region
+	}) {
 		return false
 	}
 	at := subsequence(f, s)
 	if at == nil {
 		return false
 	}
-	matched := make(map[int]bool, len(at))
-	for _, i := range at {
-		matched[i] = true
-	}
 	for i, w := range s {
-		if matched[i] {
+		if slices.Contains(at, i) {
 			continue
 		}
 		_, region := regionAliases[w]
-		if !region && i > at[0] {
+		if !(region && folderYear > 0) && !(i < at[0] && releaseTag(w)) {
 			return false
 		}
 	}
 	return true
+}
+
+// releaseTag reports whether w reads as a release group's tag ("gi6"): letters
+// and digits together, which a title word rarely is.
+func releaseTag(w string) bool {
+	return strings.ContainsFunc(w, unicode.IsLetter) && strings.ContainsFunc(w, unicode.IsDigit)
 }
 
 // subsequence returns the positions in long where short's words appear in

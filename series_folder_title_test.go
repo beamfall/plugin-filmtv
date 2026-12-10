@@ -40,6 +40,21 @@ func TestEpisodeSeriesTitleFromShowFolder(t *testing.T) {
 			sdk.ParsedMedia{Title: "Yellowstone", Year: 2018, Class: "episode", Sequence: "4", Index: 10}},
 		{"spin-off-in-franchise-folder", "/mnt/user/tv/Star Trek/Star.Trek.Discovery.S01E01.mkv",
 			sdk.ParsedMedia{Title: "Star Trek Discovery", Class: "episode", Sequence: "1", Index: 1}},
+		// Folders that must not take over the file's name (review of CORE-4050).
+		{"spin-off-in-parent-folder", "/mnt/user/tv/The Walking Dead (2010)/Fear.the.Walking.Dead.S01E01.mkv",
+			sdk.ParsedMedia{Title: "Fear the Walking Dead", Class: "episode", Sequence: "1", Index: 1}},
+		{"short-folder-keeps-title-word", "/mnt/user/tv/Simpsons/The.Simpsons.S01E01.mkv",
+			sdk.ParsedMedia{Title: "The Simpsons", Class: "episode", Sequence: "1", Index: 1}},
+		{"country-folder", "/mnt/user/tv/UK/Top.Gear.UK.S01E01.mkv",
+			sdk.ParsedMedia{Title: "Top Gear UK", Class: "episode", Sequence: "1", Index: 1}},
+		{"file-country-kept-without-folder-year", "/mnt/user/tv/The Office/The.Office.UK.S01E01.mkv",
+			sdk.ParsedMedia{Title: "The Office UK", Class: "episode", Sequence: "1", Index: 1}},
+		{"collection-folder", "/mnt/user/tv/Friends Complete Series/Friends.S01E01.mkv",
+			sdk.ParsedMedia{Title: "Friends", Class: "episode", Sequence: "1", Index: 1}},
+		{"note-folder", "/mnt/user/tv/Sherlock BBC/Sherlock.S01E01.mkv",
+			sdk.ParsedMedia{Title: "Sherlock", Class: "episode", Sequence: "1", Index: 1}},
+		{"season-folder-in-library-root", "/mnt/user/tv/Season 01/Mad.TV.S01E01.mkv",
+			sdk.ParsedMedia{Title: "Mad TV", Class: "episode", Sequence: "1", Index: 1}},
 		// A folder that does not contain the file's series in order is a
 		// collection or a mislabel, not a better spelling: the file wins.
 		{"unrelated-folder-ignored", "/mnt/user/tv/Comedy/Brooklyn.Nine-Nine.S01E01.mkv",
