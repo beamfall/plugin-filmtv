@@ -271,17 +271,20 @@ func yearScore(parsedYear, candYear int) float64 {
 	}
 }
 
-// normalizeTitle composes the title (NFC), lower-cases it and drops apostrophes, strips other punctuation to
+// normalizeTitle decomposes the title (NFD), drops its accents, lower-cases it and drops apostrophes, strips other punctuation to
 // spaces, spells "&" as "and", joins a lone "s" to the word before it, then
 // collapses whitespace — so "The Matrix!" and "the matrix" compare equal.
 func normalizeTitle(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
-	// Names written on macOS carry decomposed accents ("Ame" + U+0301 + "lie"):
-	// without composing them first, the combining mark is read as punctuation
-	// and splits the word, so the same title never equals the provider's.
-	for _, r := range strings.ToLower(norm.NFC.String(s)) {
+	// Decomposing first turns every accent, composed or as macOS writes it
+	// ("Ame" + U+0301 + "lie"), into a combining mark that is then dropped,
+	// so the mark never reads as punctuation that splits the word.
+	for _, r := range strings.ToLower(norm.NFD.String(s)) {
 		switch {
+		case unicode.Is(unicode.Mn, r):
+			// An accent folds away: release names drop it ("JonBenet") where
+			// the provider keeps it ("JonBenét"), CORE-4050.
 		case r == '&':
 			// "Key & Peele" and "Key and Peele" are one title.
 			b.WriteString(" and ")

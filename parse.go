@@ -427,6 +427,17 @@ func parseName(path string) (nameParse, bool) {
 		if parsed.Title, folderYear = seriesFromFolders(path); folderYear > 0 {
 			parsed.Year = folderYear
 		}
+	} else if isEpisode {
+		// A scene-style name drops what the show folder spells out ("Dogs
+		// Behaving (Very) Badly", "The Office (US)", "The Office (2005)"):
+		// the folder is the series as the owner named it, so it wins when the
+		// file's series is that title with words left out (CORE-4050).
+		if series, folderYear := seriesFromFolders(path); series != "" && folderSpellsSeries(series, parsed.Title) {
+			parsed.Title = series
+			if parsed.Year == 0 {
+				parsed.Year = folderYear
+			}
+		}
 	}
 
 	// 5. Class fallback: episode signals already set "episode"; otherwise any
@@ -1864,4 +1875,71 @@ func atoi(s string) int {
 
 func numericText(s string) string {
 	return strconv.Itoa(atoi(s))
+}
+
+// maxFolderExtraWords bounds how many words a show folder and the file's
+// series name may differ by and still be read as one series: a dropped
+// "(Very)" or "(US)" is one word, a collection folder many.
+const maxFolderExtraWords = 2
+
+// folderSpellsSeries reports whether folder, a show folder's series name,
+// names the same series as file, the series name in the file's own name, so
+// the folder's spelling should win. Words compare as the scorer compares
+// titles (case, accents and punctuation folded). It holds when:
+//
+//   - the names are the same words, so the folder's year still applies;
+//   - the file's words appear in the folder in order with at most
+//     maxFolderExtraWords more ("Dogs.Behaving.Badly" in "Dogs Behaving
+//     (Very) Badly");
+//   - the folder's words appear in the file in order and every extra word in
+//     the file is a country code or a release tag in front of the series
+//     ("yellowstone.us", "gi6-yellowstone" in "Yellowstone (2018)"). Any other
+//     extra word after the series is part of a different name
+//     ("Star.Trek.Discovery" in "Star Trek"; "Space.1999" in a "Space 1999"
+//     folder, which reads as "Space" from 1999),
+//     so the file keeps its own.
+func folderSpellsSeries(folder, file string) bool {
+	f, s := strings.Fields(normalizeTitle(folder)), strings.Fields(normalizeTitle(file))
+	if len(f) == 0 || len(s) == 0 {
+		return false
+	}
+	if len(f) >= len(s) {
+		return len(f)-len(s) <= maxFolderExtraWords && subsequence(s, f) != nil
+	}
+	if len(s)-len(f) > maxFolderExtraWords {
+		return false
+	}
+	at := subsequence(f, s)
+	if at == nil {
+		return false
+	}
+	matched := make(map[int]bool, len(at))
+	for _, i := range at {
+		matched[i] = true
+	}
+	for i, w := range s {
+		if matched[i] {
+			continue
+		}
+		_, region := regionAliases[w]
+		if !region && i > at[0] {
+			return false
+		}
+	}
+	return true
+}
+
+// subsequence returns the positions in long where short's words appear in
+// order, or nil when they do not all appear.
+func subsequence(short, long []string) []int {
+	at := make([]int, 0, len(short))
+	for i, w := range long {
+		if len(at) < len(short) && w == short[len(at)] {
+			at = append(at, i)
+		}
+	}
+	if len(at) < len(short) {
+		return nil
+	}
+	return at
 }

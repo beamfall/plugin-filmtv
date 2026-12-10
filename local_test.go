@@ -74,7 +74,7 @@ func TestMediaTitleKeepsParsedSeriesTitle(t *testing.T) {
 		{"/media/TV/Synthetic Show/Season 3/3 01 From Hell.mkv", "S03E01 · From Hell", "Synthetic Show"},
 		{"/media/TV/Dealbreakers Talk Show/Dealbreakers Talk Show 0001.mkv", "E01", "Dealbreakers Talk Show"},
 		// A release tag is never the episode's title (CORE-2470).
-		{"/mnt/user/tv/Ted Lasso/Season 3/ted.lasso.s03e08.dv.2160p.web.h265-ggez.mkv", "S03E08", "ted lasso"},
+		{"/mnt/user/tv/Ted Lasso/Season 3/ted.lasso.s03e08.dv.2160p.web.h265-ggez.mkv", "S03E08", "Ted Lasso"},
 		{"/media/Movies/Sintel (2010)/Sintel (2010).mkv", "", "Sintel"},
 	}
 	for _, tc := range cases {

@@ -88,7 +88,7 @@ func parseCorpus() []parseCase {
 			name:       "episode-dv-tag-after-token",
 			path:       "/mnt/user/tv/Ted Lasso/Season 3/ted.lasso.s03e08.dv.2160p.web.h265-ggez.mkv",
 			wantOK:     true,
-			want:       sdk.ParsedMedia{Title: "ted lasso", Class: "episode", Sequence: "3", Index: 8},
+			want:       sdk.ParsedMedia{Title: "Ted Lasso", Class: "episode", Sequence: "3", Index: 8},
 			resolvable: true,
 		},
 		{
