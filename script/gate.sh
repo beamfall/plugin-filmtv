@@ -5,6 +5,8 @@ cd "$(dirname "$0")/.."
 run_contracts() {
   echo "== test-depth contracts =="
   python3 .github/workflows/test_depth_gate.py contracts
+  echo "== workflow least-authority policy (CORE-0502) =="
+  python3 -I .github/workflows/workflow_policy.py
 }
 
 run_coverage() {
@@ -35,6 +37,8 @@ run_fast_gate() {
 
   echo "== test-depth contracts + one-pass per-package coverage =="
   python3 .github/workflows/test_depth_gate.py check
+  echo "== workflow least-authority policy (CORE-0502) =="
+  python3 -I .github/workflows/workflow_policy.py
 
   echo "== golangci-lint =="
   golangci-lint run ./...

@@ -25,7 +25,7 @@ SDK_IF = "${{ inputs.sdk_ref != '' }}"
 FUZZ_IF = "${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}"
 CHECKOUT_ACTION = "actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5"
 SETUP_GO_ACTION = "actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff"
-LINT_ACTION = "golangci/golangci-lint-action@25e2cdc5eb1d7a04fdc45ff538f1a00e960ae128"
+LINT_ACTION = "golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9"
 PLUGIN_DIRECTORY = "beamfall-plugin-filmtv"
 REQUIRED_FUZZ_PAIRS = {
     (".", "FuzzParseFilename"),
@@ -501,7 +501,7 @@ EXPECTED_JOB_STEPS = {
         "bounded parser fuzz",
     ),
 }
-EXPECTED_WORKFLOW_FINGERPRINT = "d7ed5be515996965b7e032df97f2f4a20dc3adace76fade721a152e4d68539aa"
+EXPECTED_WORKFLOW_FINGERPRINT = "ff23508810494744eb08015e7e605867b3412fcb6f827c10978f53eedc48dda1"
 
 
 def workflow_fingerprint(document: dict[str, object]) -> str:
@@ -652,7 +652,7 @@ def require_step(
         errors.append(f"{job_name}/{name} may not continue on error")
     if run_command is not None and commands(step) != run_command:
         errors.append(f"{job_name}/{name} command changed or is inactive")
-    if uses is not None and scalar_values(step, 8, "uses") != [uses]:
+    if uses is not None and [value.split(" #")[0] for value in scalar_values(step, 8, "uses")] != [uses]:
         errors.append(f"{job_name}/{name} action changed or is inactive")
     wanted_directory = [] if working_directory is None else [working_directory]
     if scalar_values(step, 8, "working-directory") != wanted_directory:
@@ -944,6 +944,8 @@ EXPECTED_FUNCTIONS: dict[str, list[ShellCommand]] = {
     "run_contracts": [
         ("echo", "== test-depth contracts =="),
         ("python3", ".github/workflows/test_depth_gate.py", "contracts"),
+        ("echo", "== workflow least-authority policy (CORE-0502) =="),
+        ("python3", "-I", ".github/workflows/workflow_policy.py"),
     ],
     "run_coverage": [
         ("echo", "== one-pass per-package coverage =="),
@@ -990,6 +992,8 @@ EXPECTED_FUNCTIONS: dict[str, list[ShellCommand]] = {
         ("go", "vet", "./..."),
         ("echo", "== test-depth contracts + one-pass per-package coverage =="),
         ("python3", ".github/workflows/test_depth_gate.py", "check"),
+        ("echo", "== workflow least-authority policy (CORE-0502) =="),
+        ("python3", "-I", ".github/workflows/workflow_policy.py"),
         ("echo", "== golangci-lint =="),
         ("golangci-lint", "run", "./..."),
         ("run_govulncheck",),
