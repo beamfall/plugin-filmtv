@@ -1891,9 +1891,10 @@ var reBracketedWords = regexp.MustCompile(`[(\[]([^()\[\]]*)[)\]]`)
 // win. Words compare as the scorer compares titles. It holds when:
 //
 //   - the file's words appear in the folder in order and every folder word
-//     the file lacks is bracketed in the folder name ("Dogs.Behaving.Badly" in
-//     "Dogs Behaving (Very) Badly"); an unbracketed extra ("Friends Complete
-//     Series", "Sherlock BBC") is a collection or a note, not the title;
+//     the file lacks is bracketed inside the folder name ("Dogs.Behaving.Badly"
+//     in "Dogs Behaving (Very) Badly") or is a bracketed country code at its
+//     end ("The Office (US)"); any other extra ("Friends Complete Series",
+//     "Naruto (Dub)", "Friends [1080p]") is a collection or a note;
 //   - the folder's words, not only a country code, appear in the file in
 //     order and every extra file word is a release tag in front of the series
 //     ("gi6-yellowstone") or a country code the folder's year makes redundant
@@ -1915,8 +1916,18 @@ func folderSpellsSeries(folder string, folderYear int, file string) bool {
 			return false
 		}
 		bracketed := map[string]bool{}
-		for _, m := range reBracketedWords.FindAllStringSubmatch(folder, -1) {
-			for _, w := range strings.Fields(normalizeTitle(m[1])) {
+		for _, m := range reBracketedWords.FindAllStringSubmatchIndex(folder, -1) {
+			words := strings.Fields(normalizeTitle(folder[m[2]:m[3]]))
+			// A trailing bracket is a note ("(Dub)", "[1080p]", "(BBC)")
+			// unless it is a country code; one inside the name is a word of it.
+			trailing := strings.TrimSpace(folder[m[1]:]) == ""
+			if trailing && slices.ContainsFunc(words, func(w string) bool {
+				_, region := regionAliases[w]
+				return !region
+			}) {
+				continue
+			}
+			for _, w := range words {
 				bracketed[w] = true
 			}
 		}
