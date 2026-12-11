@@ -1,6 +1,7 @@
 package filmtv
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -77,9 +78,12 @@ func NewScorer() *Scorer { return &Scorer{} }
 //
 //   - Title similarity (weight 0.7) dominates — an exact normalized match scores
 //     1.0, an episode's series title equal but for a country qualifier on one
-//     side regionFoldScore, a containment (one title inside the other) 0.85, otherwise a
+//     side regionFoldScore, a whole-word containment (one title inside the other)
+//     0.85, otherwise a
 //     token-overlap (Jaccard) ratio. A blank parsed or candidate title is a
 //     hard zero — nothing to match on.
+//   - A containment that covers less than nearCompleteShare of the longer
+//     title's words takes partialContainmentPenalty, so it never auto-applies.
 //   - Year agreement (weight 0.3) corroborates: an exact year match adds the
 //     full weight, ±1 (release-vs-air-year drift) adds half, a conflicting year
 //     adds nothing.
@@ -120,7 +124,11 @@ func baseScore(title float64, unique bool, parsed sdk.ParsedMedia, candidate sdk
 		return noYearScore(title, unique)
 	}
 	const titleWeight, yearWeight = 0.7, 0.3
-	return titleWeight*title + yearWeight*yearScore(parsed.Year, candidate.Year)
+	blend := titleWeight*title + yearWeight*yearScore(parsed.Year, candidate.Year)
+	if title == containmentScore && partialContainment(parsed.Title, candidate.Title) {
+		blend -= partialContainmentPenalty
+	}
+	return blend
 }
 
 // noYearScore is the fail-closed verdict when the filename carried no year: an
@@ -191,7 +199,8 @@ func clampUnit(v float64) float64 {
 
 // titleScore is the normalized title similarity in [0,1]: exact match 1.0,
 // an episode's series title equal but for a country qualifier
-// regionFoldScore (1.0 when both carry the same one), containment 0.85, else
+// regionFoldScore (1.0 when both carry the same one), whole-word containment
+// 0.85, else
 // Jaccard token overlap. Either title blank yields 0. unique reports a match
 // that needs no year to auto-apply.
 func titleScore(parsed sdk.ParsedMedia, candTitle string) (score float64, unique bool) {
@@ -215,10 +224,53 @@ func titleScore(parsed sdk.ParsedMedia, candTitle string) (score float64, unique
 			}
 		}
 	}
-	if strings.Contains(a, b) || strings.Contains(b, a) {
-		return 0.85, false
+	aWords, bWords := strings.Fields(a), strings.Fields(b)
+	if containsWords(aWords, bWords) || containsWords(bWords, aWords) {
+		return containmentScore, false
 	}
-	return jaccard(strings.Fields(a), strings.Fields(b)), false
+	return jaccard(aWords, bWords), false
+}
+
+// containmentScore is the title similarity of a title whose words run, whole
+// and in order, inside the other's. A match inside a word ("Alien" in
+// "Aliens") is no containment.
+const containmentScore = 0.85
+
+// nearCompleteShare is the share of the longer title's words a containment
+// must cover to auto-apply with an agreeing year: four words of five.
+const nearCompleteShare = 0.8
+
+// partialContainmentPenalty is subtracted from a year-corroborated score when
+// the title is a containment short of nearCompleteShare. It is sized so the
+// strongest such score (containment with an exact year, 0.895) lands below
+// AutoApplyThreshold: "It" inside "It Follows" or "Heat" inside "The Heat"
+// does not auto-apply even when the years agree. Without a parsed year the
+// containment is already docked by noCorroborationPenalty.
+const partialContainmentPenalty = 0.2
+
+// partialContainment reports whether one title's words run inside the
+// other's but cover less than nearCompleteShare of the longer one.
+func partialContainment(parsedTitle, candTitle string) bool {
+	aWords, bWords := strings.Fields(normalizeTitle(parsedTitle)), strings.Fields(normalizeTitle(candTitle))
+	if !containsWords(aWords, bWords) && !containsWords(bWords, aWords) {
+		return false
+	}
+	shorter, longer := min(len(aWords), len(bWords)), max(len(aWords), len(bWords))
+	return float64(shorter) < nearCompleteShare*float64(longer)
+}
+
+// containsWords reports whether inner occurs as a contiguous run of whole
+// words in outer.
+func containsWords(outer, inner []string) bool {
+	if len(inner) == 0 || len(inner) > len(outer) {
+		return false
+	}
+	for start := 0; start+len(inner) <= len(outer); start++ {
+		if slices.Equal(outer[start:start+len(inner)], inner) {
+			return true
+		}
+	}
+	return false
 }
 
 // regionAliases maps the trailing country qualifiers a series title carries

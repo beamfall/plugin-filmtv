@@ -79,14 +79,29 @@ func TestScoreConformance(t *testing.T) {
 		{Name: "containment false positive: short title in wrong longer title, no year",
 			CandTitle: "The Matrix Revolutions", CandYear: 0,
 			Parsed: sdk.ParsedMedia{Title: "Matrix"}, Want: 0.60},
-		// Near-AutoApplyThreshold boundary: containment (0.85) combined with a
-		// +/-1 year drift (0.5) lands at 0.745 — just BELOW the 0.75 auto-apply
-		// gate. Pins the boundary so a change to the 0.85 containment constant,
-		// the 0.5 year-drift constant, or the 0.75 threshold itself is caught
-		// here rather than silently flipping auto-apply behavior at the edge.
-		{Name: "near-threshold boundary: containment + year drift stays below 0.75",
+		// Partial containment with a year: "Matrix" covers one word of three in
+		// "The Matrix Revolutions", short of the near-complete share, so the
+		// containment (0.85) and year-drift (0.5) blend of 0.745 also takes
+		// partialContainmentPenalty (0.2) and lands at 0.545: ranked for review,
+		// never auto-applied.
+		{Name: "partial containment + year drift stays below 0.75",
 			CandTitle: "The Matrix Revolutions", CandYear: 2000,
-			Parsed: sdk.ParsedMedia{Title: "Matrix", Year: 1999}, Want: 0.745},
+			Parsed: sdk.ParsedMedia{Title: "Matrix", Year: 1999}, Want: 0.545},
+		// A short title inside a longer one with the same year ("It" in "It
+		// Follows"): 0.895 before the partial-containment penalty, 0.695 after.
+		{Name: "short title inside longer title, same year, stays below 0.75",
+			CandTitle: "It Follows", CandYear: 2014,
+			Parsed: sdk.ParsedMedia{Title: "It", Year: 2014}, Want: 0.695},
+		// Near-complete containment (four words of five) with an agreeing year
+		// keeps the full blend and auto-applies.
+		{Name: "near-complete containment + year auto-applies",
+			CandTitle: "The Lord of the Rings", CandYear: 2001,
+			Parsed: sdk.ParsedMedia{Title: "Lord of the Rings", Year: 2001}, Want: 0.895},
+		// A title inside a word of the other ("Alien" in "Aliens") is no
+		// containment: the word overlap is empty.
+		{Name: "substring inside a word is no match",
+			CandTitle: "Aliens", CandYear: 1986,
+			Parsed: sdk.ParsedMedia{Title: "Alien", Year: 1986}, Want: 0},
 	})
 }
 

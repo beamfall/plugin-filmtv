@@ -297,7 +297,30 @@ func parseName(path string) (nameParse, bool) {
 	if imageExtensions[asciiLower(filepath.Ext(base))] {
 		return nameParse{}, false
 	}
-	name := strings.TrimSuffix(base, filepath.Ext(base))
+	name, edition := cutEditionTag(strings.TrimSuffix(base, filepath.Ext(base)))
+	result, ok := parseStem(path, name)
+	if ok && result.parsed.Class == "episode" {
+		return result, true
+	}
+	// A refused stem parse (a bare "cd1" or "video") falls through: the stack
+	// marker or the film folder may still supply the title.
+	if stem, part, stacked := cutStackMarker(name); stacked {
+		if partParse, partOK := stackedPart(path, stem, part); partOK {
+			result = partParse
+		}
+	}
+	if !filmFolderContext(path, &result.parsed) {
+		return nameParse{}, false
+	}
+	if result.parsed.VersionLabel == "" && result.parsed.Class == "movie" {
+		result.parsed.VersionLabel = edition
+	}
+	return result, true
+}
+
+// parseStem is the path-only parse of name, the file name without its
+// extension and edition tag. path supplies the folder context.
+func parseStem(path, name string) (nameParse, bool) {
 	name = blankLeadingChecksums(removeProviderIDTags(stripSitePrefix(name)))
 	lower := asciiLower(name)
 
@@ -321,6 +344,9 @@ func parseName(path string) (nameParse, bool) {
 	}
 	if !isEpisode {
 		episode, isEpisode = seriesCodeEpisode(path, lower)
+	}
+	if !isEpisode {
+		episode, isEpisode = seasonFolderNumberName(path, lower)
 	}
 	fromAbsolute := false
 	if !isEpisode {
@@ -469,6 +495,130 @@ func parseName(path string) (nameParse, bool) {
 		episodeTitle:   episodeTitle(name[episode.end:], lower[episode.end:]),
 		airDate:        episode.airDate,
 	}, true
+}
+
+// reEditionTag is the Plex/Jellyfin edition tag ("{edition-Director's Cut}")
+// a film's file or folder name carries.
+var reEditionTag = regexp.MustCompile(`(?i)\s*\{edition-([^{}]*)\}`)
+
+// cutEditionTag removes every edition tag from name and returns the first
+// one's label, or "" when it carries none or a label that breaks the SDK's
+// VersionLabel contract.
+func cutEditionTag(name string) (string, string) {
+	m := reEditionTag.FindStringSubmatch(name)
+	if m == nil {
+		return name, ""
+	}
+	label := strings.TrimSpace(m[1])
+	if len(label) > sdk.MaxVersionLabelLen || !sdk.ValidVersionLabel(label) {
+		label = ""
+	}
+	return strings.TrimSpace(reEditionTag.ReplaceAllString(name, " ")), label
+}
+
+// reStackMarker is a stacked-part marker ending a film's file name: "cd1",
+// "Disc 2", "dvd1", "pt1", "Part.2", optionally in brackets, after a
+// separator or as the whole name.
+var reStackMarker = regexp.MustCompile(`(?i)(?:^|[ ._-]+)[\[(]?(cd|dvd|disc|disk|part|pt)[ ._-]?([1-9][0-9]?)[\])]?$`)
+
+// cutStackMarker splits name into the stem before a trailing stacked-part
+// marker and the part number. word reports a "part" or "pt" marker, which
+// a title can end in ("Harry Potter and the Deathly Hallows Part 1").
+func cutStackMarker(name string) (stem string, part stackPart, ok bool) {
+	m := reStackMarker.FindStringSubmatchIndex(name)
+	if m == nil {
+		return "", stackPart{}, false
+	}
+	word := asciiLower(name[m[2]:m[3]])
+	return name[:m[0]], stackPart{number: atoi(name[m[4]:m[5]]), word: word == "part" || word == "pt"}, true
+}
+
+// stackPart is a stacked-part marker: the part number and whether the
+// marker was the word "part" or "pt".
+type stackPart struct {
+	number int
+	word   bool
+}
+
+// stackedPart parses stem, a film's file name without its stacked-part
+// marker, into one part of the film: PartGroup the folder it sits in, Index
+// its part number. A "part" marker is read as a stack only when the title it
+// follows is bounded, by a year in the name or by the film's folder naming
+// the same title; otherwise it stays title text. A stem that parses as an
+// episode is not a film part.
+func stackedPart(path, stem string, part stackPart) (nameParse, bool) {
+	result, ok := parseStem(path, stem)
+	if !ok {
+		result = nameParse{}
+	}
+	if result.parsed.Class == "episode" || result.parsed.Title == "" && strings.Trim(stem, " ._-") != "" ||
+		nearestLibraryFolder(filepath.Dir(path)) == "tv" {
+		return nameParse{}, false
+	}
+	if part.word && result.parsed.Year == 0 {
+		folderTitle, _, folderOK := filmFolder(path)
+		if !folderOK || normalizeTitle(folderTitle) != normalizeTitle(result.parsed.Title) {
+			return nameParse{}, false
+		}
+	}
+	result.parsed.PartGroup = filepath.Clean(filepath.Dir(path))
+	result.parsed.Index = part.number
+	return result, true
+}
+
+// extraFolders are the folder names whose files are a film's extras
+// (Plex/Kodi/Jellyfin conventions, as Core detects them): never the film.
+var extraFolders = map[string]bool{
+	"extras": true, "featurettes": true, "trailers": true, "interviews": true, "shorts": true,
+	"behind the scenes": true, "deleted scenes": true, "scenes": true, "other": true,
+}
+
+// genericFilmNames are file names that name no film ("video.mkv",
+// "movie.mp4"): the film's folder names it.
+var genericFilmNames = map[string]bool{
+	"video": true, "movie": true, "film": true, "main": true, "feature": true, "main feature": true,
+}
+
+// filmFolder returns the title, year and edition label of the film folder
+// path sits in ("Heat (1995) {edition-Extended}/…"). ok is false when that
+// folder carries no year, sits under a TV library folder, or is a library,
+// season or extras folder: none of those names one film.
+func filmFolder(path string) (title string, year int, ok bool) {
+	dir := filepath.Dir(path)
+	lower := asciiLower(filepath.Base(dir))
+	if nearestLibraryFolder(dir) == "tv" || isSeasonFolder(dir) || tvFolders[lower] || filmFolders[lower] || extraFolders[lower] {
+		return "", 0, false
+	}
+	folder, _ := cutEditionTag(filepath.Base(dir))
+	title, year = seriesFromFolder(folder)
+	return title, year, title != "" && year > 0
+}
+
+// filmFolderContext fills a film parse from the film folder the file sits
+// in: a file named for no film ("video.mkv", a bare "cd1") takes the
+// folder's title, and a file named for the folder's film takes its year,
+// title spelling and edition. Any other file keeps its own parse: a folder
+// can hold more than one film. It reports whether parsed now has a title.
+func filmFolderContext(path string, parsed *sdk.ParsedMedia) bool {
+	if parsed.Class == "episode" {
+		return parsed.Title != ""
+	}
+	title, year, ok := filmFolder(path)
+	if !ok {
+		return parsed.Title != ""
+	}
+	generic := parsed.Title == "" || genericFilmNames[asciiLower(parsed.Title)]
+	if !generic && (normalizeTitle(parsed.Title) != normalizeTitle(title) || parsed.Year != 0 && parsed.Year != year) {
+		return parsed.Title != ""
+	}
+	if generic && parsed.Year != 0 && parsed.Year != year {
+		return parsed.Title != ""
+	}
+	parsed.Title, parsed.Year, parsed.Class = title, year, "movie"
+	if parsed.VersionLabel == "" {
+		_, parsed.VersionLabel = cutEditionTag(filepath.Base(filepath.Dir(path)))
+	}
+	return true
 }
 
 // alternateTitleBars separate the two titles of a dual-titled name. A file
@@ -714,6 +864,21 @@ func seasonFolderEpisode(path, lower string, wordsOnly bool) (episodeToken, bool
 		return episodeToken{}, false
 	}
 	return absoluteIfLong(episodeToken{start: m[2], end: m[3], sequence: strconv.Itoa(season), index: index}), true
+}
+
+// seasonFolderNumberName reads a name that is only an episode number ("01")
+// in a season folder as that episode of the folder's season; the series
+// comes from the folder above. Elsewhere a bare number is a film title ("1917").
+func seasonFolderNumberName(path, lower string) (episodeToken, bool) {
+	season, inSeasonFolder := seasonFolderNumber(path)
+	if !inSeasonFolder || len(lower) > 3 || strings.Trim(lower, "0123456789") != "" || !episodeContext(path, lower, "", formBareCode) {
+		return episodeToken{}, false
+	}
+	index := atoi(lower)
+	if index == 0 {
+		return episodeToken{}, false
+	}
+	return episodeToken{start: 0, end: len(lower), sequence: strconv.Itoa(season), index: index}, true
 }
 
 // absoluteIfLong reads an episode number past three digits, after a season

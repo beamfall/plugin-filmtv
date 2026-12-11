@@ -969,6 +969,157 @@ func parseCorpus() []parseCase {
 			wantOK:     false,
 			resolvable: false,
 		},
+		// --- Folder context (CORE-0204): a film folder "Title (Year)" supplies
+		// the year, spelling and edition a bare or generic file name lacks. ---
+		{
+			name:       "folder-edition-suffix",
+			path:       "Movies/Movie (2010)/Movie (2010) - Director's Cut.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Movie", Class: "movie", Year: 2010, VersionLabel: "Director's Cut"},
+			resolvable: true,
+		},
+		{
+			name:       "folder-generic-file-name",
+			path:       "Movies/Inception (2010)/video.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Inception", Class: "movie", Year: 2010},
+			resolvable: true,
+		},
+		{
+			name:       "folder-supplies-year-and-spelling",
+			path:       "Movies/Inception (2010)/inception.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Inception", Class: "movie", Year: 2010},
+			resolvable: true,
+		},
+		{
+			name:       "folder-supplies-year-scene-noise",
+			path:       "Movies/Inception (2010)/Inception.1080p.BluRay.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Inception", Class: "movie", Year: 2010},
+			resolvable: true,
+		},
+		// --- Editions: a {edition-...} tag on the file or the folder fills
+		// VersionLabel and never leaks into the title. ---
+		{
+			name:       "edition-tag-file",
+			path:       "Movies/Blade Runner (1982)/Blade Runner (1982) {edition-Final Cut}.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Blade Runner", Class: "movie", Year: 1982, VersionLabel: "Final Cut"},
+			resolvable: true,
+		},
+		{
+			name:       "edition-tag-folder",
+			path:       "Movies/Aliens (1986) {edition-Special Edition}/Aliens (1986).mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Aliens", Class: "movie", Year: 1986, VersionLabel: "Special Edition"},
+			resolvable: true,
+		},
+		{
+			name:       "edition-tag-no-folder",
+			path:       "Blade Runner (1982) {edition-The Final Cut}.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Blade Runner", Class: "movie", Year: 1982, VersionLabel: "The Final Cut"},
+			resolvable: true,
+		},
+		// --- Stacked parts: cdN/discN/partN markers group the files of one film
+		// under its folder (PartGroup) with Index as the part number. ---
+		{
+			name:       "stack-cd1",
+			path:       "Movies/Heat (1995)/Heat (1995) cd1.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Heat", Class: "movie", Year: 1995, Index: 1, PartGroup: "Movies/Heat (1995)"},
+			resolvable: true,
+		},
+		{
+			name:       "stack-cd2",
+			path:       "Movies/Heat (1995)/Heat (1995) cd2.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Heat", Class: "movie", Year: 1995, Index: 2, PartGroup: "Movies/Heat (1995)"},
+			resolvable: true,
+		},
+		{
+			name:       "stack-part1-scene",
+			path:       "Movies/Heat (1995)/Heat.1995.part1.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Heat", Class: "movie", Year: 1995, Index: 1, PartGroup: "Movies/Heat (1995)"},
+			resolvable: true,
+		},
+		{
+			name:       "stack-disc2-bare",
+			path:       "Movies/Heat (1995)/disc2.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Heat", Class: "movie", Year: 1995, Index: 2, PartGroup: "Movies/Heat (1995)"},
+			resolvable: true,
+		},
+		{
+			name:       "stack-part-folder-title",
+			path:       "Movies/The Grand Adventure (2010)/The.Grand.Adventure.Part.2.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "The Grand Adventure", Class: "movie", Year: 2010, Index: 2, PartGroup: "Movies/The Grand Adventure (2010)"},
+			resolvable: true,
+		},
+		// --- Extras and season folders. An extra keeps its own name and never
+		// takes the parent film's year; a bare number in a season folder is an
+		// episode of the folder's series. ---
+		{
+			name:       "extras-folder-no-year-leak",
+			path:       "Movies/Heat (1995)/Extras/Behind the Scenes.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Behind the Scenes", Class: "movie", Year: 0},
+			resolvable: true,
+		},
+		{
+			name:       "featurettes-folder-no-year-leak",
+			path:       "Movies/Heat (1995)/Featurettes/Making Of.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Making Of", Class: "movie", Year: 0},
+			resolvable: true,
+		},
+		{
+			name:       "season-folder-bare-number",
+			path:       "TV/Show Name/Season 01/03.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Show Name", Class: "episode", Sequence: "1", Index: 3},
+			resolvable: true,
+		},
+		// --- Negatives: titles that merely look like a stack marker, an edition
+		// or a generic name are left as they are. ---
+		{
+			name:       "negative-part-in-title-no-folder",
+			path:       "Harry Potter and the Deathly Hallows Part 1 (2010).mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Harry Potter and the Deathly Hallows Part 1", Class: "movie", Year: 2010},
+			resolvable: true,
+		},
+		{
+			name:       "negative-title-is-part",
+			path:       "Part 2 (2010).mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "Part 2", Class: "movie", Year: 2010},
+			resolvable: true,
+		},
+		{
+			name:       "negative-title-ends-in-cut",
+			path:       "In the Cut (2003).mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "In the Cut", Class: "movie", Year: 2003},
+			resolvable: true,
+		},
+		{
+			name:       "negative-folder-title-mismatch",
+			path:       "Movies/Heat (1995)/The Insider (1999).mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "The Insider", Class: "movie", Year: 1999},
+			resolvable: true,
+		},
+		{
+			name:       "negative-generic-name-no-film-folder",
+			path:       "Downloads/video.mkv",
+			wantOK:     true,
+			want:       sdk.ParsedMedia{Title: "video", Class: "movie", Year: 0},
+			resolvable: true,
+		},
 	}
 }
 

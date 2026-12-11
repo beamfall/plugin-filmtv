@@ -257,10 +257,12 @@ func multiEpisodeFamily() sdktest.MatchFamily {
 	}
 }
 
-// splitMovieFamily covers a movie released as Part1/Part2 files: the parser
-// carries the "Part" suffix into the title (no dedicated PartGroup parse yet),
-// so the fixture pins that containment scoring still resolves both parts to
-// the same candidate and not an unrelated title.
+// splitMovieFamily covers a movie released as Part1/Part2 files with no film
+// folder and no year: a "Part" marker stacks only with a year or a matching
+// film folder (the editions-and-parts auto-apply family covers that), so here
+// the parser carries "Part" into the title and the fixture pins that
+// containment scoring still resolves both parts, for review, to the same
+// candidate and not an unrelated title.
 func splitMovieFamily() sdktest.MatchFamily {
 	candidates := []sdk.Candidate{
 		{ID: "grand-adventure", Title: "The Grand Adventure"},
@@ -461,6 +463,113 @@ func towerShowTitleFamily() sdktest.MatchFamily {
 				Candidates: []sdk.Candidate{{ID: "office-us", Title: "The Office (US)", Year: 2005}}, WantID: ""},
 			{Name: "unqualified-title-national-versions-tie", Path: "TV/Shameless/Season 1/Shameless.S01E01.mkv",
 				Candidates: []sdk.Candidate{{ID: "shameless-us", Title: "Shameless (US)", Year: 2011}, {ID: "shameless-uk", Title: "Shameless (UK)", Year: 2004}}, WantID: ""},
+		},
+	}
+}
+
+// TestMatchCorpusAutoApply grades the auto-apply decision itself: every case
+// resolves with its floor raised to filmtv.AutoApplyThreshold, so a match here
+// is one core would apply without review. A wrong ID, or any pick on a
+// WantID=="" case, is a false auto-apply, and the corpus allows none. The
+// short-title families pin the substring regression: a title that is a few
+// whole words of a longer one ("It" in "It Follows") must not auto-apply even
+// with an agreeing year, while the folder, edition and stacked-part families
+// show the folder context lifting real files over the bar.
+func TestMatchCorpusAutoApply(t *testing.T) {
+	parser, scorer := filmtv.New(), filmtv.NewScorer()
+	falseApplies, applied, missed := 0, 0, 0
+	for _, fam := range autoApplyFamilies() {
+		for _, c := range fam.Cases {
+			c.MinScore = filmtv.AutoApplyThreshold
+			gotID := resolveCorpusMatch(t, parser, scorer, c)
+			switch {
+			case gotID == "" && c.WantID != "":
+				missed++
+				t.Errorf("%s/%s: %q did not auto-apply, want %q", fam.Name, c.Name, c.Path, c.WantID)
+			case gotID != "" && gotID != c.WantID:
+				falseApplies++
+				t.Errorf("%s/%s: %q auto-applied %q, want %q", fam.Name, c.Name, c.Path, gotID, c.WantID)
+			case gotID != "":
+				applied++
+			}
+		}
+	}
+	t.Logf("auto-apply at %.2f: %d correct, %d false, %d missed", filmtv.AutoApplyThreshold, applied, falseApplies, missed)
+	if applied == 0 {
+		t.Fatal("no case auto-applied; the corpus no longer exercises the threshold")
+	}
+}
+
+// autoApplyFamilies is the auto-apply threshold corpus: short titles inside
+// longer ones (the false-auto-apply class), and the folder-context, edition and
+// stacked-part names that must still clear the bar.
+func autoApplyFamilies() []sdktest.MatchFamily {
+	return []sdktest.MatchFamily{
+		{
+			Name: "short-title-substring",
+			Cases: []sdktest.MatchCase{
+				{Name: "it-vs-it-follows-same-year", Path: "It (2014).mkv",
+					Candidates: []sdk.Candidate{{ID: "it-follows", Title: "It Follows", Year: 2014}}},
+				{Name: "it-vs-it-follows-no-year", Path: "It.mkv",
+					Candidates: []sdk.Candidate{{ID: "it-follows", Title: "It Follows", Year: 2014}}},
+				{Name: "heat-vs-the-heat-same-year", Path: "Heat (2013).mkv",
+					Candidates: []sdk.Candidate{{ID: "the-heat", Title: "The Heat", Year: 2013}}},
+				{Name: "toy-story-vs-toy-story-3", Path: "Toy Story (2010).mkv",
+					Candidates: []sdk.Candidate{{ID: "toy-story-3", Title: "Toy Story 3", Year: 2010}}},
+				{Name: "star-wars-vs-force-awakens", Path: "Star Wars (2015).mkv",
+					Candidates: []sdk.Candidate{{ID: "tfa", Title: "Star Wars: The Force Awakens", Year: 2015}}},
+				{Name: "matrix-vs-revolutions-drift", Path: "Matrix (2002).mkv",
+					Candidates: []sdk.Candidate{{ID: "revolutions", Title: "The Matrix Revolutions", Year: 2003}}},
+				{Name: "alien-vs-aliens", Path: "Alien (1986).mkv",
+					Candidates: []sdk.Candidate{{ID: "aliens", Title: "Aliens", Year: 1986}}},
+				{Name: "longer-title-vs-short-candidate", Path: "It Follows (2017).mkv",
+					Candidates: []sdk.Candidate{{ID: "it", Title: "It", Year: 2017}}},
+				{Name: "near-complete-containment-applies", Path: "Lord of the Rings (2001).mkv",
+					Candidates: []sdk.Candidate{{ID: "lotr", Title: "The Lord of the Rings", Year: 2001}},
+					WantID:     "lotr"},
+				{Name: "exact-short-title-applies", Path: "It (2017).mkv",
+					Candidates: []sdk.Candidate{
+						{ID: "it", Title: "It", Year: 2017},
+						{ID: "it-follows", Title: "It Follows", Year: 2014},
+					},
+					WantID: "it"},
+			},
+		},
+		{
+			Name: "folder-context",
+			Cases: []sdktest.MatchCase{
+				{Name: "generic-file-in-film-folder", Path: "Movies/Inception (2010)/video.mkv",
+					Candidates: []sdk.Candidate{{ID: "inception", Title: "Inception", Year: 2010}, {ID: "other", Title: "Interstellar", Year: 2014}},
+					WantID:     "inception"},
+				{Name: "folder-year-picks-remake", Path: "Movies/Dune (2021)/dune.mkv",
+					Candidates: []sdk.Candidate{{ID: "dune-1984", Title: "Dune", Year: 1984}, {ID: "dune-2021", Title: "Dune", Year: 2021}},
+					WantID:     "dune-2021"},
+				{Name: "extra-does-not-take-film", Path: "Movies/Heat (1995)/Extras/Behind the Scenes.mkv",
+					Candidates: []sdk.Candidate{{ID: "heat", Title: "Heat", Year: 1995}, {ID: "the-heat", Title: "The Heat", Year: 2013}}},
+			},
+		},
+		{
+			Name: "editions-and-parts",
+			Cases: []sdktest.MatchCase{
+				{Name: "edition-suffix", Path: "Movies/Movie (2010)/Movie (2010) - Director's Cut.mkv",
+					Candidates: []sdk.Candidate{{ID: "movie", Title: "Movie", Year: 2010}, {ID: "movie-43", Title: "Movie 43", Year: 2013}},
+					WantID:     "movie"},
+				{Name: "edition-tag", Path: "Movies/Blade Runner (1982)/Blade Runner (1982) {edition-Final Cut}.mkv",
+					Candidates: []sdk.Candidate{{ID: "br", Title: "Blade Runner", Year: 1982}, {ID: "br2049", Title: "Blade Runner 2049", Year: 2017}},
+					WantID:     "br"},
+				{Name: "stack-cd1", Path: "Movies/Heat (1995)/Heat (1995) cd1.mkv",
+					Candidates: []sdk.Candidate{{ID: "heat", Title: "Heat", Year: 1995}, {ID: "the-heat", Title: "The Heat", Year: 2013}},
+					WantID:     "heat"},
+				{Name: "stack-cd2", Path: "Movies/Heat (1995)/Heat (1995) cd2.mkv",
+					Candidates: []sdk.Candidate{{ID: "heat", Title: "Heat", Year: 1995}, {ID: "the-heat", Title: "The Heat", Year: 2013}},
+					WantID:     "heat"},
+				{Name: "stack-part-in-folder", Path: "Movies/The Grand Adventure (2010)/The.Grand.Adventure.Part1.mkv",
+					Candidates: []sdk.Candidate{{ID: "grand-adventure", Title: "The Grand Adventure", Year: 2010}},
+					WantID:     "grand-adventure"},
+				{Name: "part-in-title-no-folder", Path: "Harry Potter and the Deathly Hallows Part 1 (2010).mkv",
+					Candidates: []sdk.Candidate{{ID: "hp7-1", Title: "Harry Potter and the Deathly Hallows: Part 1", Year: 2010}, {ID: "hp7-2", Title: "Harry Potter and the Deathly Hallows: Part 2", Year: 2011}},
+					WantID:     "hp7-1"},
+			},
 		},
 	}
 }
