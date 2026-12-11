@@ -501,14 +501,6 @@ func Bundle() sdk.Bundle {
 		// three-letter ISO 639-2 ("eng", "fra", "spa").
 		ConfigFields: []sdk.ConfigFieldSpec{
 			{Name: "metadata-language", Type: "text", Label: sdk.L("TheTVDB metadata language (ISO 639-2 code)"), Default: "eng"},
-			{
-				Name:        "fanart-client-key",
-				Type:        "text",
-				Label:       sdk.L("fanart.tv personal API key (optional)"),
-				Description: sdk.L("Your own fanart.tv personal key, sent as client_key. Optional; leave empty to use only the server's project key."),
-				Scopes:      []string{"server", "profile"},
-				Advanced:    true,
-			},
 		},
 		// TMDB is the primary source and works out of the box: official
 		// builds carry Beamfall's own key for the AuthRef, and an operator
@@ -925,7 +917,8 @@ func Bundle() sdk.Bundle {
 			// clearart, banners, disc art, season posters). No API key is ever
 			// embedded: the project key is operator-supplied via OptionalAuth
 			// (without it, core skips both scrapers cleanly), and an optional
-			// personal client_key may be supplied in config. Both scrapers
+			// personal client_key may be supplied via ClientAuth (stored
+			// write-only in the credential store). Both scrapers
 			// declare per-item lookups only (during identify/refresh), never a
 			// catalog sweep or child listing. Placed after TMDB and TheTVDB so
 			// fanart.tv fills artwork slots TMDB leaves empty (precedence
@@ -940,6 +933,11 @@ func Bundle() sdk.Bundle {
 				OptionalAuth:   true,
 				AuthStyle:      "query:api_key",
 				CredentialHelp: fanartCredentialHelp,
+				ClientAuth: &sdk.ClientAuthSpec{
+					AuthRef:        "fanart-client-key",
+					AuthStyle:      "query:client_key",
+					CredentialHelp: fanartClientCredentialHelp,
+				},
 				LookupTemplate: fanartMovieLookup,
 				LookupByIDTemplate: map[string]string{
 					"tmdb": fanartMovieLookup,
@@ -966,6 +964,11 @@ func Bundle() sdk.Bundle {
 				OptionalAuth:   true,
 				AuthStyle:      "query:api_key",
 				CredentialHelp: fanartCredentialHelp,
+				ClientAuth: &sdk.ClientAuthSpec{
+					AuthRef:        "fanart-client-key",
+					AuthStyle:      "query:client_key",
+					CredentialHelp: fanartClientCredentialHelp,
+				},
 				LookupTemplate: fanartTVLookup,
 				LookupByIDTemplate: map[string]string{
 					"tvdb": fanartTVLookup,
@@ -1139,6 +1142,7 @@ func Bundle() sdk.Bundle {
 						tmdbCredentialField(),
 						anilistCredentialField(),
 						traktCredentialField(),
+						fanartClientCredentialField(),
 					},
 				},
 			},
@@ -1160,6 +1164,7 @@ func Bundle() sdk.Bundle {
 						tvdbCredentialField(),
 						anilistCredentialField(),
 						traktCredentialField(),
+						fanartClientCredentialField(),
 					},
 				},
 			},
@@ -1258,6 +1263,11 @@ var (
 		HelpURL:   "https://fanart.tv/get-an-api-key/",
 		HelpLabel: sdk.L("Get a key at fanart.tv"),
 	}
+	fanartClientCredentialHelp = &sdk.CredentialHelp{
+		Label:     sdk.L("fanart.tv personal API key"),
+		HelpURL:   "https://fanart.tv/get-an-api-key/",
+		HelpLabel: sdk.L("Get a personal key at fanart.tv"),
+	}
 )
 
 // TVmaze licenses its data CC BY-SA 4.0 and asks for a credit that links back
@@ -1278,11 +1288,11 @@ const (
 	anilistRequestIntervalMS = 4000
 )
 
-// fanart.tv per-item lookup paths; the optional personal key rides as
-// client_key from plugin config while the project key rides via AuthStyle.
+// fanart.tv per-item lookup paths; the project key rides via AuthStyle and the
+// optional personal key rides via ClientAuth.
 const (
-	fanartMovieLookup = "/movies/{id}?client_key={config.fanart-client-key}"
-	fanartTVLookup    = "/tv/{id}?client_key={config.fanart-client-key}"
+	fanartMovieLookup = "/movies/{id}"
+	fanartTVLookup    = "/tv/{id}"
 )
 
 // anilistTokenRef names the operator's own AniList access token.
@@ -1376,6 +1386,23 @@ func tvdbCredentialField() sdk.LibrarySetupField {
 		sdk.LocaleString{
 			"en": "TheTVDB is skipped; TMDB and TVmaze still identify series",
 			"fr": "TheTVDB est ignoré ; TMDB et TVmaze identifient toujours les séries",
+		},
+	)
+}
+
+func fanartClientCredentialField() sdk.LibrarySetupField {
+	return setupCredentialField(
+		"fanart-client-key",
+		sdk.LocaleString{"en": "fanart.tv personal API key", "fr": "Clé d'API personnelle fanart.tv"},
+		sdk.LocaleString{
+			"en": "Optional. Your own fanart.tv personal key is sent with the project key. Stored write-only.",
+			"fr": "Facultatif. Votre propre clé personnelle fanart.tv est envoyée avec la clé du projet. Stockée en écriture seule.",
+		},
+		"https://fanart.tv/get-an-api-key/",
+		sdk.LocaleString{"en": "Get a personal key at fanart.tv", "fr": "Obtenir une clé personnelle sur fanart.tv"},
+		sdk.LocaleString{
+			"en": "Artwork uses the server's fanart.tv project key only",
+			"fr": "Les illustrations utilisent uniquement la clé de projet fanart.tv du serveur",
 		},
 	)
 }

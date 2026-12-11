@@ -51,6 +51,19 @@ func TestFanartScrapersAreOptionalAndAfterTMDB(t *testing.T) {
 		if scraper.CredentialHelp == nil {
 			t.Errorf("%s declares no CredentialHelp", id)
 		}
+		if scraper.ClientAuth == nil {
+			t.Errorf("%s declares no ClientAuth", id)
+		} else {
+			if scraper.ClientAuth.AuthRef != "fanart-client-key" {
+				t.Errorf("%s ClientAuth.AuthRef = %q, want fanart-client-key", id, scraper.ClientAuth.AuthRef)
+			}
+			if scraper.ClientAuth.AuthStyle != "query:client_key" {
+				t.Errorf("%s ClientAuth.AuthStyle = %q, want query:client_key", id, scraper.ClientAuth.AuthStyle)
+			}
+			if scraper.ClientAuth.CredentialHelp == nil {
+				t.Errorf("%s ClientAuth declares no CredentialHelp", id)
+			}
+		}
 		if scraper.SearchTemplate != "" {
 			t.Errorf("%s SearchTemplate = %q, want empty (no catalog browsing)", id, scraper.SearchTemplate)
 		}
@@ -72,30 +85,45 @@ func TestFanartScrapersAreOptionalAndAfterTMDB(t *testing.T) {
 		t.Errorf("fanart-tv index %d must be after tvdb-series index %d", index["fanart-tv"], index["tvdb-series"])
 	}
 
-	var clientKey *sdk.ConfigFieldSpec
-	for i := range b.ConfigFields {
-		if b.ConfigFields[i].Name == "fanart-client-key" {
-			clientKey = &b.ConfigFields[i]
-			break
+	for _, f := range b.ConfigFields {
+		if f.Name == "fanart-client-key" {
+			t.Errorf("ConfigFields must not contain plaintext %q", f.Name)
 		}
 	}
-	if clientKey == nil {
-		t.Fatal("ConfigFields is missing fanart-client-key")
-	}
-	if clientKey.Required {
-		t.Error("fanart-client-key Required = true, want false")
-	}
-	if clientKey.Default != "" {
-		t.Errorf("fanart-client-key Default = %q, want empty", clientKey.Default)
-	}
-	if !slices.Contains(clientKey.Scopes, "profile") {
-		t.Errorf("fanart-client-key Scopes = %v, want to include profile", clientKey.Scopes)
+
+	for _, ltID := range []string{"films", "tvshows"} {
+		lt, ok := sdk.LibraryTypeByID(b, ltID)
+		if !ok {
+			t.Fatalf("LibraryTypeByID(%q): not found", ltID)
+		}
+		var field *sdk.LibrarySetupField
+		for i := range lt.Setup.Fields {
+			if lt.Setup.Fields[i].Credential != nil && lt.Setup.Fields[i].Credential.Ref == "fanart-client-key" {
+				field = &lt.Setup.Fields[i]
+				break
+			}
+		}
+		if field == nil {
+			t.Fatalf("library type %q missing setup credential field with Ref fanart-client-key", ltID)
+		}
+		if field.Type != sdk.SetupFieldSecret || !field.Secret || !field.IsSecret() {
+			t.Errorf("%s/fanart-client-key: want Secret field, got type=%q secret=%v", ltID, field.Type, field.Secret)
+		}
+		if !field.Advanced {
+			t.Errorf("%s/fanart-client-key: Advanced = false, want true", ltID)
+		}
+		if field.Required {
+			t.Errorf("%s/fanart-client-key: Required = true, want false", ltID)
+		}
+		if field.Credential.EffectiveScope() != sdk.CredentialScopeServer {
+			t.Errorf("%s/fanart-client-key: EffectiveScope() = %q, want %q", ltID, field.Credential.EffectiveScope(), sdk.CredentialScopeServer)
+		}
 	}
 }
 
 // TestFanartNeverEmbedsAKey verifies that no API key is embedded anywhere in
-// the serialized bundle and that fanart templates carry only the
-// {config.fanart-client-key} placeholder after client_key=.
+// the serialized bundle and that fanart templates do not carry client_key
+// (the optional personal key rides ClientAuth).
 func TestFanartNeverEmbedsAKey(t *testing.T) {
 	raw, err := json.Marshal(filmtv.Bundle())
 	if err != nil {
@@ -109,6 +137,13 @@ func TestFanartNeverEmbedsAKey(t *testing.T) {
 	if strings.Contains(stripped, "api_key") {
 		t.Error("serialized bundle mentions api_key outside AuthStyle query:api_key")
 	}
+	if strings.Contains(encoded, "client_key=") {
+		t.Error("serialized bundle contains literal client_key=")
+	}
+	strippedClient := strings.ReplaceAll(encoded, "query:client_key", "")
+	if strings.Contains(strippedClient, "client_key") {
+		t.Error("serialized bundle mentions client_key outside ClientAuth AuthStyle query:client_key")
+	}
 
 	for _, id := range []string{"fanart-movie", "fanart-tv"} {
 		scraper := scraperByID(t, id)
@@ -117,14 +152,8 @@ func TestFanartNeverEmbedsAKey(t *testing.T) {
 			templates = append(templates, tmpl)
 		}
 		for _, tmpl := range templates {
-			_, after, ok := strings.Cut(tmpl, "client_key=")
-			if !ok {
-				t.Errorf("%s template %q missing client_key= query parameter", id, tmpl)
-				continue
-			}
-			val, _, _ := strings.Cut(after, "&")
-			if val != "{config.fanart-client-key}" {
-				t.Errorf("%s template %q has client_key=%q, want {config.fanart-client-key}", id, tmpl, val)
+			if strings.Contains(tmpl, "client_key") {
+				t.Errorf("%s template %q contains client_key; personal key must ride ClientAuth", id, tmpl)
 			}
 		}
 	}
@@ -134,6 +163,7 @@ func TestFanartNeverEmbedsAKey(t *testing.T) {
 // recorded synthetic fixtures via the SDK's offline reference trace runner.
 func TestFanartScraperTraces(t *testing.T) {
 	queryAuth := sdktest.AuthPlacement{Location: "query", Name: "api_key", InURL: true}
+	clientAuth := sdktest.AuthPlacement{Location: "query", Name: "client_key", InURL: true}
 	sdktest.RunScraperTraceConformance(t, []sdktest.ScraperTraceVector{
 		{
 			Name: "fanart-movie lookup",
@@ -144,10 +174,11 @@ func TestFanartScraperTraces(t *testing.T) {
 			},
 			Want: sdktest.ScraperTrace{
 				Requests: []sdktest.TraceRequest{{
-					Role:   "lookup",
-					Method: "GET",
-					URL:    "https://webservice.fanart.tv/v3/movies/603?client_key={config.fanart-client-key}",
-					Auth:   queryAuth,
+					Role:       "lookup",
+					Method:     "GET",
+					URL:        "https://webservice.fanart.tv/v3/movies/603",
+					Auth:       queryAuth,
+					ClientAuth: clientAuth,
 				}},
 				Artwork: map[string]string{
 					"poster":   "https://assets.fanart.tv/fanart/movies/603/movieposter/example-1.png",
@@ -168,10 +199,11 @@ func TestFanartScraperTraces(t *testing.T) {
 			},
 			Want: sdktest.ScraperTrace{
 				Requests: []sdktest.TraceRequest{{
-					Role:   "lookup",
-					Method: "GET",
-					URL:    "https://webservice.fanart.tv/v3/tv/70001?client_key={config.fanart-client-key}",
-					Auth:   queryAuth,
+					Role:       "lookup",
+					Method:     "GET",
+					URL:        "https://webservice.fanart.tv/v3/tv/70001",
+					Auth:       queryAuth,
+					ClientAuth: clientAuth,
 				}},
 				Artwork: map[string]string{
 					"poster":   "https://assets.fanart.tv/fanart/tv/70001/tvposter/example-1.png",
