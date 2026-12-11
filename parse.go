@@ -315,7 +315,31 @@ func parseName(path string) (nameParse, bool) {
 	if result.parsed.VersionLabel == "" && result.parsed.Class == "movie" {
 		result.parsed.VersionLabel = edition
 	}
+	if result.parsed.Class == "movie" && result.parsed.Year > 0 {
+		result.parsed.Title = cutFilmRegion(result.parsed.Title)
+	}
 	return result, true
+}
+
+// cutFilmRegion drops a parenthesised country qualifier from a film title
+// ("Title (US)" -> "Title", CORE-2920). The year already tells the film
+// apart, and a catalog entry rarely carries the qualifier, so keeping it
+// scored the title below the auto-apply threshold. Only a country alias
+// counts, and never when it would leave no title; any other bracket
+// ("Crash (I)") stays.
+func cutFilmRegion(title string) string {
+	trimmed := strings.TrimSpace(title)
+	open := strings.LastIndexByte(trimmed, '(')
+	if open <= 0 || !strings.HasSuffix(trimmed, ")") {
+		return title
+	}
+	if _, ok := regionAliases[strings.ToLower(strings.TrimSpace(trimmed[open+1:len(trimmed)-1]))]; !ok {
+		return title
+	}
+	if base := strings.TrimSpace(trimmed[:open]); base != "" {
+		return base
+	}
+	return title
 }
 
 // parseStem is the path-only parse of name, the file name without its
