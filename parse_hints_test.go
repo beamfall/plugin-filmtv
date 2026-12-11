@@ -124,3 +124,33 @@ func TestParseWithContextPreservesParseResult(t *testing.T) {
 		t.Fatalf("ParseWithContext = %#v/%v, want Parse %#v/%v", got, gotOK, want, wantOK)
 	}
 }
+
+func TestParseWithContextFamilyScopeDecidesTVOrFilm(t *testing.T) {
+	parser := New()
+	tests := []struct {
+		name, path, scope string
+		class             string
+		sequence          string
+		index             int
+	}{
+		{"tv scope, series root", "/mnt/user/series/Show Series 3/3 01 From Hell.mkv", "tvshows", "episode", "3", 1},
+		{"tv scope, neutral root", "/mnt/user/media/Show Series 3/3 01 From Hell.mkv", "tvshows", "episode", "3", 1},
+		{"tv scope under a film-named ancestor", "/movies/stuff/Show Series 3/3 01 From Hell.mkv", "tvshows", "episode", "3", 1},
+		{"unset scope keeps heuristic (tv root)", "/mnt/user/tv/Show Series 3/3 01 From Hell.mkv", "", "episode", "3", 1},
+		{"unrecognised scope keeps heuristic", "/mnt/user/tv/Show Series 3/3 01 From Hell.mkv", "podcasts", "episode", "3", 1},
+		{"film scope beats a tv-named root", "/mnt/user/series/Heat (1995)/Heat.1995.mkv", "films", "movie", "", 0},
+		{"film scope never reads a weak episode form", "/mnt/user/tv/Agent 0011.mkv", "films", "movie", "", 0},
+		{"unset scope, no library folder, film", "/mnt/user/stuff/Heat (1995)/Heat.1995.mkv", "", "movie", "", 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := parser.ParseWithContext(tc.path, sdk.ParseProbe{}, sdk.ParseContext{FamilyScope: tc.scope})
+			if !ok {
+				t.Fatalf("ParseWithContext(%q, %q) refused", tc.path, tc.scope)
+			}
+			if got.Class != tc.class || got.Sequence != tc.sequence || got.Index != tc.index {
+				t.Fatalf("scope %q %q = class %q season %q ep %d, want %q season %q ep %d", tc.scope, tc.path, got.Class, got.Sequence, got.Index, tc.class, tc.sequence, tc.index)
+			}
+		})
+	}
+}

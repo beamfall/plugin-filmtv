@@ -228,10 +228,53 @@ func (p *Parser) Parse(path string, probe sdk.ParseProbe) (sdk.ParsedMedia, bool
 	return parsed, true
 }
 
+// Library family scopes (Bundle.FamilyScopes values) that decide TV versus
+// film parsing.
+const (
+	familyScopeTV   = "tvshows"
+	familyScopeFilm = "films"
+)
+
 // ParseWithContext implements sdk.ContextFilenameParser. Film and TV provider
-// hints are file-local, so bounded directory-count context does not alter them.
-func (p *Parser) ParseWithContext(path string, probe sdk.ParseProbe, _ sdk.ParseContext) (sdk.ParsedMedia, bool) {
-	return p.Parse(path, probe)
+// hints are file-local, so bounded directory-count context does not alter
+// them. The Library's family scope is the authority for TV versus film
+// parsing; only an unset or unrecognised scope keeps the folder-name
+// heuristic (nearestLibraryFolder).
+func (p *Parser) ParseWithContext(path string, probe sdk.ParseProbe, ctx sdk.ParseContext) (sdk.ParsedMedia, bool) {
+	_ = probe
+	name, ok := parseName(scopedPath(path, ctx.FamilyScope))
+	if !ok {
+		return sdk.ParsedMedia{}, false
+	}
+	parsed := name.parsed
+	parsed.ProviderIDs, parsed.HintSource = providerIDHints(path)
+	return parsed, true
+}
+
+// scopedPath returns path with its library-folder context made to agree with
+// scope: ancestor folders named for the other kind of library are renamed so
+// they stop counting, and a folder of the scope's own kind is rooted above
+// the rest, where nearestLibraryFolder finds it when no nearer one exists.
+// An unrecognised scope returns path unchanged. Only the folder context moves;
+// the file name and every show, season and film folder keep their text.
+func scopedPath(path, scope string) string {
+	var own, other map[string]bool
+	var root string
+	switch scope {
+	case familyScopeTV:
+		own, other, root = tvFolders, filmFolders, "tv"
+	case familyScopeFilm:
+		own, other, root = filmFolders, tvFolders, "movies"
+	default:
+		return path
+	}
+	folders := strings.Split(filepath.ToSlash(filepath.Dir(path)), "/")
+	for i, folder := range folders {
+		if lower := asciiLower(folder); other[lower] && !own[lower] {
+			folders[i] = "_" + folder
+		}
+	}
+	return root + "/" + strings.Join(folders, "/") + "/" + filepath.Base(path)
 }
 
 // ParseMediaFields implements sdk.MediaFieldParser: an episode file whose name
