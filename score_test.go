@@ -373,3 +373,17 @@ func TestRegionFoldFromFilename(t *testing.T) {
 		}
 	}
 }
+
+// TestContainmentPlusYearStaysBelowAutoApply pins CORE-2339: a short title
+// contained in a longer one, with the same year, must not auto-apply a
+// different show.
+func TestContainmentPlusYearStaysBelowAutoApply(t *testing.T) {
+	parsed, ok := filmtv.New().Parse("/media/TV/This.Is.2016.S01E01.mkv", sdk.ParseProbe{})
+	if !ok {
+		t.Fatal("Parse failed")
+	}
+	got := filmtv.NewScorer().Score(sdk.Candidate{Title: "This Is Us", Year: 2016}, parsed)
+	if got >= 0.75 {
+		t.Errorf("Score(%+v vs This Is Us 2016) = %.4f, want below 0.75", parsed, got)
+	}
+}

@@ -131,6 +131,8 @@ func TestEpisodeFormsReadWithContext(t *testing.T) {
 			sdk.ParsedMedia{Title: "One Piece", Class: "episode", Index: 1071, AbsoluteOrdinal: 1071}},
 		{"anime-unpadded-with-group-under-anime", "/anime/Kingdom/[Erai-raws] Kingdom 3rd Season - 02 [1080p].mkv",
 			sdk.ParsedMedia{Title: "Kingdom 3rd Season", Class: "episode", Index: 2, AbsoluteOrdinal: 2}},
+		{"anime-group-dashed-four-digits", "/Downloads/[SubsPlease] Show - 0001 [1080p].mkv",
+			sdk.ParsedMedia{Title: "Show", Class: "episode", Index: 1, AbsoluteOrdinal: 1}},
 		{"anime-unpadded-with-revision", "/Downloads/[SubsPlease] Frieren - 12v2 (1080p) [ABCD1234].mkv",
 			sdk.ParsedMedia{Title: "Frieren", Class: "episode", Index: 12, AbsoluteOrdinal: 12}},
 		// A year in the series name or in the episode title leaves the
