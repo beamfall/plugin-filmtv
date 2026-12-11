@@ -32,6 +32,8 @@ func corpusFamilies(t *testing.T) []sdktest.MatchFamily {
 		multiEpisodeFamily(),
 		splitMovieFamily(),
 		animeAbsoluteNumberingFamily(),
+		specialsFamily(),
+		airDateFamily(),
 		nonLatinTitleFamily(),
 		yearDisambiguationFamily(),
 		falseFriendTitleFamily(),
@@ -322,6 +324,44 @@ func animeAbsoluteNumberingFamily() sdktest.MatchFamily {
 	}
 }
 
+// specialsFamily covers season 0: an S00Exx file matches the special it
+// names in a provider's season 0, not the regular episode with the same
+// number and not another special (CORE-0362). The specials carry
+// SequencePresent, as a provider listing season 0 does.
+func specialsFamily() sdktest.MatchFamily {
+	candidates := []sdk.Candidate{
+		{ID: "s00e01", Title: "Show Name", Sequence: 0, SequencePresent: true, Index: 1},
+		{ID: "s00e02", Title: "Show Name", Sequence: 0, SequencePresent: true, Index: 2},
+		{ID: "s01e01", Title: "Show Name", Sequence: 1, Index: 1},
+	}
+	return sdktest.MatchFamily{
+		Name: "specials",
+		Cases: []sdktest.MatchCase{
+			{Name: "s00e01-matches-first-special", Path: "Show.Name.S00E01.mkv", Candidates: candidates, WantID: "s00e01"},
+			{Name: "s00e02-in-specials-folder", Path: "Show Name/Specials/Show Name - S00E02.mkv", Candidates: candidates, WantID: "s00e02"},
+			{Name: "s01e01-is-not-a-special", Path: "Show.Name.S01E01.mkv", Candidates: candidates, WantID: "s01e01"},
+		},
+	}
+}
+
+// airDateFamily covers dated (daily) episodes: the air date is the episode
+// key and the series title before it still resolves the show, in either
+// separator (CORE-0362).
+func airDateFamily() sdktest.MatchFamily {
+	candidates := []sdk.Candidate{
+		{ID: "the-daily-show", Title: "The Daily Show"},
+		{ID: "the-late-show", Title: "The Late Show"},
+	}
+	return sdktest.MatchFamily{
+		Name: "air-date",
+		Cases: []sdktest.MatchCase{
+			{Name: "dashed-date", Path: "The Daily Show 2024-03-05.mkv", Candidates: candidates, WantID: "the-daily-show"},
+			{Name: "dotted-date-with-guest", Path: "The.Daily.Show.2024.01.15.Guest.1080p.WEB.mkv", Candidates: candidates, WantID: "the-daily-show"},
+			{Name: "unrelated-show-unmatched", Path: "Some Other Show 2024-03-05.mkv", Candidates: candidates, WantID: ""},
+		},
+	}
+}
+
 // nonLatinTitleFamily covers CJK and Hangul titles: title normalization is
 // Unicode-letter-aware, so exact and near-exact non-Latin titles resolve like
 // any other script, and an unrelated non-Latin candidate does not.
@@ -562,6 +602,8 @@ func autoApplyFamilies() []sdktest.MatchFamily {
 					Candidates: []sdk.Candidate{{ID: "heat", Title: "Heat", Year: 1995}, {ID: "the-heat", Title: "The Heat", Year: 2013}}},
 			},
 		},
+		specialsFamily(),
+		airDateFamily(),
 		{
 			Name: "editions-and-parts",
 			Cases: []sdktest.MatchCase{

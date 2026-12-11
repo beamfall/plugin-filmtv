@@ -2,6 +2,7 @@ package filmtv
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -68,10 +69,25 @@ const episodeMismatchPenalty = 0.4
 // PluginID at the composition root, which adapts it to the domain-agnostic
 // identify.MatchScorer seam (identify cannot import scan, so the root maps the
 // scan-side ParsedMedia onto identify's twin and feeds candidate fields here).
-type Scorer struct{}
+//
+// A Scorer given a show's absolute episode order (WithAbsoluteOrder) places an
+// absolute-numbered file ("Show - 13") on its season and episode before the
+// ordinals are compared; without one such a file carries no season, and the
+// ordinals are not compared.
+type Scorer struct {
+	absoluteOrder []EpisodeRef
+}
 
 // NewScorer returns a ready Scorer.
 func NewScorer() *Scorer { return &Scorer{} }
+
+// WithAbsoluteOrder returns a copy of the Scorer that maps a parsed absolute
+// episode number through episodes, the show's episode list (as
+// DecodeTVmazeEpisodes reads it), with AbsoluteEpisode (CORE-0362). A number
+// the list cannot place is scored as parsed.
+func (s *Scorer) WithAbsoluteOrder(episodes []EpisodeRef) *Scorer {
+	return &Scorer{absoluteOrder: slices.Clone(episodes)}
+}
 
 // Score weighs one candidate against the parsed guess and returns a confidence
 // in [0,1]. The model is deliberately simple for v1:
@@ -106,12 +122,13 @@ func NewScorer() *Scorer { return &Scorer{} }
 //
 // Candidate.Year/Season/Episode are 0 when the candidate carried none, matching
 // the sdk convention.
-func (Scorer) Score(candidate sdk.Candidate, parsed sdk.ParsedMedia) float64 {
+func (s Scorer) Score(candidate sdk.Candidate, parsed sdk.ParsedMedia) float64 {
 	title, unique := titleScore(parsed, candidate.Title)
 	if title == 0 {
 		return 0
 	}
 	base := baseScore(title, unique, parsed, candidate)
+	parsed = s.placeAbsolute(parsed)
 	penalized := base - episodePenalty(parsed, candidate)
 	return clampUnit(penalized)
 }
@@ -144,6 +161,28 @@ func noYearScore(title float64, unique bool) float64 {
 		return docked
 	}
 	return 0
+}
+
+// placeAbsolute gives an absolute-numbered parse with no season the season
+// and episode the absolute order places it on, so episodePenalty compares
+// them with an episode-level candidate's. A parse the order cannot place, or
+// one that already carries a season, is returned unchanged.
+func (s Scorer) placeAbsolute(parsed sdk.ParsedMedia) sdk.ParsedMedia {
+	if parsed.AbsoluteOrdinal < 1 || len(s.absoluteOrder) == 0 {
+		return parsed
+	}
+	if _, hasSeason := sequenceOrdinal(parsed.Sequence); hasSeason {
+		return parsed
+	}
+	first, ok := AbsoluteEpisode(s.absoluteOrder, parsed.AbsoluteOrdinal)
+	if !ok {
+		return parsed
+	}
+	// Only the first episode is placed: an absolute range is compared by its
+	// start.
+	placed := parsed
+	placed.Sequence, placed.Index, placed.IndexEnd = strconv.Itoa(first.Season), first.Number, 0
+	return placed
 }
 
 // episodePenalty returns the ordinal penalty for the parsed/candidate pair.
