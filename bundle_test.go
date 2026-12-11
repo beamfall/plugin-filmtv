@@ -718,6 +718,117 @@ func TestHomeHasNoMovieOnlyRail(t *testing.T) {
 	}
 }
 
+// TestBundleSetupCredentials pins CORE-4280: Film & TV declares its optional
+// server-scoped setup credentials on the films and tvshows library types, with
+// TheTVDB scoped to tvshows only and refs matching the existing scrapers.
+func TestBundleSetupCredentials(t *testing.T) {
+	b := filmtv.Bundle()
+	if err := sdk.ValidateBundle(b); err != nil {
+		t.Fatalf("ValidateBundle: %v", err)
+	}
+
+	type wantCred struct {
+		ref         string
+		signupURL   string
+		signupLabel string
+		degradedEn  string
+	}
+	tmdb := wantCred{
+		ref:         "tmdb-api-key",
+		signupURL:   "https://www.themoviedb.org/settings/api",
+		signupLabel: "Get a TMDB API key",
+		degradedEn:  "Metadata uses the built-in TMDB key",
+	}
+	tvdb := wantCred{
+		ref:         "tvdb-subscriber-pin",
+		signupURL:   "https://www.thetvdb.com/subscribe",
+		signupLabel: "Subscribe at thetvdb.com",
+		degradedEn:  "TheTVDB is skipped; TMDB and TVmaze still identify series",
+	}
+	anilist := wantCred{
+		ref:         "anilist-access-token",
+		signupURL:   "https://anilist.co/settings/developer",
+		signupLabel: "Get an AniList access token",
+		degradedEn:  "AniList anime matching is skipped",
+	}
+	trakt := wantCred{
+		ref:         "trakt-client-id",
+		signupURL:   "https://app.trakt.tv/settings/apps",
+		signupLabel: "Create a Trakt app",
+		degradedEn:  "Trakt history import and scrobbling are unavailable",
+	}
+
+	cases := []struct {
+		libraryType string
+		want        []wantCred
+		forbid      []string
+	}{
+		{
+			libraryType: "films",
+			want:        []wantCred{tmdb, anilist, trakt},
+			forbid:      []string{"tvdb-subscriber-pin"},
+		},
+		{
+			libraryType: "tvshows",
+			want:        []wantCred{tmdb, tvdb, anilist, trakt},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.libraryType, func(t *testing.T) {
+			lt, ok := sdk.LibraryTypeByID(b, tc.libraryType)
+			if !ok {
+				t.Fatalf("LibraryTypeByID(%q): not found", tc.libraryType)
+			}
+			fields := make(map[string]sdk.LibrarySetupField, len(lt.Setup.Fields))
+			for _, f := range lt.Setup.Fields {
+				fields[f.Name] = f
+			}
+			for _, forbidden := range tc.forbid {
+				if _, exists := fields[forbidden]; exists {
+					t.Errorf("%s unexpectedly declares setup field %q", tc.libraryType, forbidden)
+				}
+			}
+			for _, w := range tc.want {
+				f, exists := fields[w.ref]
+				if !exists {
+					t.Errorf("%s missing setup credential field %q", tc.libraryType, w.ref)
+					continue
+				}
+				if f.Type != sdk.SetupFieldSecret || !f.Secret || !f.IsSecret() || !f.Advanced || f.Required || f.Default != "" {
+					t.Errorf("%s/%s: want optional advanced secret field without default, got %+v", tc.libraryType, w.ref, f)
+				}
+				if f.Label["en"] == "" || f.Label["fr"] == "" {
+					t.Errorf("%s/%s: want en and fr Label, got %v", tc.libraryType, w.ref, f.Label)
+				}
+				if f.Description["en"] == "" || f.Description["fr"] == "" {
+					t.Errorf("%s/%s: want en and fr Description, got %v", tc.libraryType, w.ref, f.Description)
+				}
+				c := f.Credential
+				if c == nil {
+					t.Errorf("%s/%s: Credential is nil", tc.libraryType, w.ref)
+					continue
+				}
+				if c.Ref != w.ref {
+					t.Errorf("%s/%s: Credential.Ref = %q, want %q", tc.libraryType, w.ref, c.Ref, w.ref)
+				}
+				if c.EffectiveScope() != sdk.CredentialScopeServer {
+					t.Errorf("%s/%s: EffectiveScope() = %q, want %q", tc.libraryType, w.ref, c.EffectiveScope(), sdk.CredentialScopeServer)
+				}
+				if c.SignupURL != w.signupURL {
+					t.Errorf("%s/%s: SignupURL = %q, want %q", tc.libraryType, w.ref, c.SignupURL, w.signupURL)
+				}
+				if c.SignupLabel["en"] != w.signupLabel || c.SignupLabel["fr"] == "" {
+					t.Errorf("%s/%s: SignupLabel = %v, want en=%q and non-empty fr", tc.libraryType, w.ref, c.SignupLabel, w.signupLabel)
+				}
+				if c.Degraded["en"] != w.degradedEn || c.Degraded["fr"] == "" {
+					t.Errorf("%s/%s: Degraded = %v, want en=%q and non-empty fr", tc.libraryType, w.ref, c.Degraded, w.degradedEn)
+				}
+			}
+		})
+	}
+}
+
 // TestLibraryTypes pins the plugin-declared library types (ADR-0248, CORE-4020):
 // the bundle validates cleanly and exposes films and tvshows with folder setup
 // and their matching family scopes.

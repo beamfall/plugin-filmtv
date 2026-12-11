@@ -1135,6 +1135,11 @@ func Bundle() sdk.Bundle {
 				Setup: sdk.LibrarySetupSpec{
 					Kind:    sdk.LibrarySetupFolder,
 					Folders: sdk.LibraryFolderRange{Min: 1, Max: 0},
+					Fields: []sdk.LibrarySetupField{
+						tmdbCredentialField(),
+						anilistCredentialField(),
+						traktCredentialField(),
+					},
 				},
 			},
 			{
@@ -1150,6 +1155,12 @@ func Bundle() sdk.Bundle {
 				Setup: sdk.LibrarySetupSpec{
 					Kind:    sdk.LibrarySetupFolder,
 					Folders: sdk.LibraryFolderRange{Min: 1, Max: 0},
+					Fields: []sdk.LibrarySetupField{
+						tmdbCredentialField(),
+						tvdbCredentialField(),
+						anilistCredentialField(),
+						traktCredentialField(),
+					},
 				},
 			},
 		},
@@ -1314,3 +1325,91 @@ var (
 		{Kind: "studio", Relation: "produced", Path: "Media.studios.nodes", NamePath: "name"},
 	}
 )
+
+// setupCredentialField declares one optional, advanced, server-scoped setup
+// credential whose Ref matches the server credential-store entry (CORE-4280).
+func setupCredentialField(ref string, label, description sdk.LocaleString, signupURL string, signupLabel, degraded sdk.LocaleString) sdk.LibrarySetupField {
+	return sdk.LibrarySetupField{
+		Name:        ref,
+		Type:        sdk.SetupFieldSecret,
+		Label:       label,
+		Description: description,
+		Secret:      true,
+		Advanced:    true,
+		Credential: &sdk.SetupCredential{
+			Ref:         ref,
+			Scope:       sdk.CredentialScopeServer,
+			SignupURL:   signupURL,
+			SignupLabel: signupLabel,
+			Degraded:    degraded,
+		},
+	}
+}
+
+func tmdbCredentialField() sdk.LibrarySetupField {
+	return setupCredentialField(
+		"tmdb-api-key",
+		sdk.LocaleString{"en": "TMDB API key", "fr": "Clé d'API TMDB"},
+		sdk.LocaleString{
+			"en": "Optional. Your own TMDB API key replaces the built-in key. Stored write-only.",
+			"fr": "Facultatif. Votre propre clé d'API TMDB remplace la clé intégrée. Stockée en écriture seule.",
+		},
+		"https://www.themoviedb.org/settings/api",
+		sdk.LocaleString{"en": "Get a TMDB API key", "fr": "Obtenir une clé d'API TMDB"},
+		sdk.LocaleString{
+			"en": "Metadata uses the built-in TMDB key",
+			"fr": "Les métadonnées utilisent la clé TMDB intégrée",
+		},
+	)
+}
+
+func tvdbCredentialField() sdk.LibrarySetupField {
+	return setupCredentialField(
+		"tvdb-subscriber-pin",
+		sdk.LocaleString{"en": "TheTVDB subscriber PIN", "fr": "Code PIN d'abonné TheTVDB"},
+		sdk.LocaleString{
+			"en": "Optional. Your TheTVDB subscriber PIN enables TheTVDB series metadata. Stored write-only.",
+			"fr": "Facultatif. Votre code PIN d'abonné TheTVDB active les métadonnées de séries TheTVDB. Stocké en écriture seule.",
+		},
+		"https://www.thetvdb.com/subscribe",
+		sdk.LocaleString{"en": "Subscribe at thetvdb.com", "fr": "S'abonner sur thetvdb.com"},
+		sdk.LocaleString{
+			"en": "TheTVDB is skipped; TMDB and TVmaze still identify series",
+			"fr": "TheTVDB est ignoré ; TMDB et TVmaze identifient toujours les séries",
+		},
+	)
+}
+
+func anilistCredentialField() sdk.LibrarySetupField {
+	return setupCredentialField(
+		anilistTokenRef,
+		sdk.LocaleString{"en": "AniList access token", "fr": "Jeton d'accès AniList"},
+		sdk.LocaleString{
+			"en": "Optional. Your AniList access token enables anime matching on AniList. Stored write-only.",
+			"fr": "Facultatif. Votre jeton d'accès AniList active l'identification d'anime sur AniList. Stocké en écriture seule.",
+		},
+		"https://anilist.co/settings/developer",
+		sdk.LocaleString{"en": "Get an AniList access token", "fr": "Obtenir un jeton d'accès AniList"},
+		sdk.LocaleString{
+			"en": "AniList anime matching is skipped",
+			"fr": "L'identification d'anime sur AniList est ignorée",
+		},
+	)
+}
+
+func traktCredentialField() sdk.LibrarySetupField {
+	return setupCredentialField(
+		"trakt-client-id",
+		sdk.LocaleString{"en": "Trakt client ID", "fr": "Identifiant client Trakt"},
+		sdk.LocaleString{
+			"en": "Optional. Your Trakt application client ID enables Trakt history import and scrobbling. Stored write-only.",
+			"fr": "Facultatif. L'identifiant client de votre application Trakt active l'import d'historique et le scrobbling Trakt. Stocké en écriture seule.",
+		},
+		"https://app.trakt.tv/settings/apps",
+		sdk.LocaleString{"en": "Create a Trakt app", "fr": "Créer une application Trakt"},
+		sdk.LocaleString{
+			"en": "Trakt history import and scrobbling are unavailable",
+			"fr": "L'import d'historique et le scrobbling Trakt sont indisponibles",
+		},
+	)
+}
