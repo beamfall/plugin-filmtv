@@ -166,10 +166,19 @@ func episodePenalty(parsed sdk.ParsedMedia, candidate sdk.Candidate) float64 {
 	if !carriesSeason || !carriesEpisode {
 		return episodeMissingPenalty
 	}
-	if parsedSeason == candidate.Sequence && parsed.Index == candidate.Index {
+	if parsedSeason == candidate.Sequence && coversEpisode(parsed, candidate.Index) {
 		return 0
 	}
 	return episodeMismatchPenalty
+}
+
+// coversEpisode reports whether episode falls in the parsed episode range:
+// Index alone, or Index through IndexEnd for a multi-episode file
+// ("S01E03E04" covers episodes 3 and 4), so each episode the file holds
+// agrees with it (CORE-0362).
+func coversEpisode(parsed sdk.ParsedMedia, episode int) bool {
+	last := max(parsed.Index, parsed.IndexEnd)
+	return parsed.Index <= episode && episode <= last
 }
 
 // sequenceOrdinal parses a ParsedMedia.Sequence season token to its integer

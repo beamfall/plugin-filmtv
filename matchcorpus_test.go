@@ -253,6 +253,20 @@ func multiEpisodeFamily() sdktest.MatchFamily {
 		Cases: []sdktest.MatchCase{
 			{Name: "three-episode-range", Path: "Show.Name.S01E01-E02-E03.mkv", Candidates: candidates, WantID: "show-name"},
 			{Name: "unparseable-noise-only", Path: "1080p.x264.mkv", Candidates: candidates, WantID: ""},
+			// Episode-level candidates: each episode the range covers agrees
+			// with the file and one outside it does not (CORE-0362).
+			{Name: "range-covers-last-episode", Path: "Show.Name.S01E03E04.mkv",
+				Candidates: []sdk.Candidate{
+					{ID: "s01e04", Title: "Show Name", Sequence: 1, Index: 4},
+					{ID: "s01e05", Title: "Show Name", Sequence: 1, Index: 5},
+				},
+				WantID: "s01e04"},
+			{Name: "range-covers-first-episode", Path: "Show.Name.S01E03-E04.mkv",
+				Candidates: []sdk.Candidate{
+					{ID: "s01e03", Title: "Show Name", Sequence: 1, Index: 3},
+					{ID: "s01e02", Title: "Show Name", Sequence: 1, Index: 2},
+				},
+				WantID: "s01e03"},
 		},
 	}
 }
