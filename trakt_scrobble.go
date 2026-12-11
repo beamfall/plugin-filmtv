@@ -78,7 +78,7 @@ func (a *TraktAdapter) DeclaredEndpoints() []string {
 // array (the literal API key below is Trakt's wire vocabulary, not Core's);
 // finer-grained per-segment check-ins are a later refinement — the dispatcher
 // fires once on the watched transition, so a single history POST is the correct
-// minimal submission.
+// minimal submission. An indexed target hint posts as a Trakt episode.
 func (a *TraktAdapter) Submit(ctx context.Context, s scrobble.Scrobble) error {
 	ids := map[string]any{}
 	switch s.Identity.Scheme {
@@ -101,11 +101,14 @@ func (a *TraktAdapter) Submit(ctx context.Context, s scrobble.Scrobble) error {
 	if !s.Event.WatchedAt.IsZero() {
 		item["watched_at"] = s.Event.WatchedAt.UTC().Format("2006-01-02T15:04:05.000Z")
 	}
-	// Known limitation: every item is submitted under Trakt's
-	// "movies" key, so TV episodes are mislabeled — they should be posted under
-	// "episodes" with season/episode numbers instead. Episode-aware
-	// submission is planned follow-up work, not an oversight.
-	body, err := json.Marshal(map[string]any{"movies": []any{item}})
+	// Items with an indexed target (one episode within a parent sequence) go
+	// under Trakt's "episodes" key, keyed by the episode's own ids; every
+	// other item is a standalone "movies" entry.
+	key := "movies"
+	if s.Event.TargetHint == scrobble.TargetIndexed {
+		key = "episodes"
+	}
+	body, err := json.Marshal(map[string]any{key: []any{item}})
 	if err != nil {
 		return err
 	}

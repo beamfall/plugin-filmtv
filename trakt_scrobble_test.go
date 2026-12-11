@@ -2,6 +2,7 @@ package filmtv
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -195,5 +196,45 @@ func TestTraktScrobbleFactorySubmitsThroughValidatedBaseURL(t *testing.T) {
 	wantHost := strings.TrimPrefix(strings.TrimPrefix(srv.URL, "https://"), "http://")
 	if gotHost != wantHost {
 		t.Errorf("host = %q, want %q", gotHost, wantHost)
+	}
+}
+
+// TestTraktAdapterPostsEpisodesUnderEpisodesKey: an indexed target is sent as a
+// Trakt episode (not a movie), against a fake Trakt server.
+func TestTraktAdapterPostsEpisodesUnderEpisodesKey(t *testing.T) {
+	cases := []struct {
+		hint    scrobble.TargetHint
+		wantKey string
+	}{
+		{scrobble.TargetIndexed, "episodes"},
+		{scrobble.TargetStandalone, "movies"},
+	}
+	for _, tc := range cases {
+		var got map[string][]map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+				t.Errorf("decode: %v", err)
+			}
+			w.WriteHeader(http.StatusCreated)
+		}))
+		ev := videoEvent()
+		ev.TargetHint = tc.hint
+		a := NewTraktAdapter(srv.Client(), srv.URL, "cid")
+		err := a.Submit(context.Background(), scrobble.Scrobble{
+			Event:    ev,
+			Identity: scrobble.ExternalID{Scheme: SchemeTVDB, Value: "4458"},
+			Secret:   "tok",
+		})
+		srv.Close()
+		if err != nil {
+			t.Fatalf("%s: Submit: %v", tc.hint, err)
+		}
+		if len(got) != 1 || len(got[tc.wantKey]) != 1 {
+			t.Fatalf("%s: body keys = %v, want only %q", tc.hint, got, tc.wantKey)
+		}
+		ids, _ := got[tc.wantKey][0]["ids"].(map[string]any)
+		if ids["tvdb"] != float64(4458) {
+			t.Errorf("%s: ids = %v, want tvdb 4458", tc.hint, ids)
+		}
 	}
 }
