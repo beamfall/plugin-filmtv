@@ -501,6 +501,14 @@ func Bundle() sdk.Bundle {
 		// three-letter ISO 639-2 ("eng", "fra", "spa").
 		ConfigFields: []sdk.ConfigFieldSpec{
 			{Name: "metadata-language", Type: "text", Label: sdk.L("TheTVDB metadata language (ISO 639-2 code)"), Default: "eng"},
+			{
+				Name:        "fanart-client-key",
+				Type:        "text",
+				Label:       sdk.L("fanart.tv personal API key (optional)"),
+				Description: sdk.L("Your own fanart.tv personal key, sent as client_key. Optional; leave empty to use only the server's project key."),
+				Scopes:      []string{"server", "profile"},
+				Advanced:    true,
+			},
 		},
 		// TMDB is the primary source and works out of the box: official
 		// builds carry Beamfall's own key for the AuthRef, and an operator
@@ -913,6 +921,66 @@ func Bundle() sdk.Bundle {
 				// Series-shaped, like tmdb-tv: the file is an episode.
 				ImpliedMediaFields: map[string]string{"media.class": "episode"},
 			},
+			// fanart.tv supplies supplemental movie and TV artwork (logos,
+			// clearart, banners, disc art, season posters). No API key is ever
+			// embedded: the project key is operator-supplied via OptionalAuth
+			// (without it, core skips both scrapers cleanly), and an optional
+			// personal client_key may be supplied in config. Both scrapers
+			// declare per-item lookups only (during identify/refresh), never a
+			// catalog sweep or child listing. Placed after TMDB and TheTVDB so
+			// fanart.tv fills artwork slots TMDB leaves empty (precedence
+			// enforced by core, CORE-4265).
+			{
+				ID:             "fanart-movie",
+				DisplayName:    sdk.L("fanart.tv (Movies)"),
+				Attribution:    fanartAttribution,
+				Kind:           "http-json",
+				Endpoint:       "https://webservice.fanart.tv/v3",
+				AuthRef:        "fanart-api-key",
+				OptionalAuth:   true,
+				AuthStyle:      "query:api_key",
+				CredentialHelp: fanartCredentialHelp,
+				LookupTemplate: fanartMovieLookup,
+				LookupByIDTemplate: map[string]string{
+					"tmdb": fanartMovieLookup,
+					"imdb": fanartMovieLookup,
+				},
+				ArtworkMap: map[string]string{
+					"poster":   "movieposter.0.url",
+					"backdrop": "moviebackground.0.url",
+					"logo":     "hdmovielogo.0.url",
+					"clearart": "hdmovieclearart.0.url",
+					"banner":   "moviebanner.0.url",
+					"disc":     "moviedisc.0.url",
+				},
+				ImpliedMediaFields:   map[string]string{"media.class": "movie"},
+				MinRequestIntervalMS: fanartRequestIntervalMS,
+			},
+			{
+				ID:             "fanart-tv",
+				DisplayName:    sdk.L("fanart.tv (TV)"),
+				Attribution:    fanartAttribution,
+				Kind:           "http-json",
+				Endpoint:       "https://webservice.fanart.tv/v3",
+				AuthRef:        "fanart-api-key",
+				OptionalAuth:   true,
+				AuthStyle:      "query:api_key",
+				CredentialHelp: fanartCredentialHelp,
+				LookupTemplate: fanartTVLookup,
+				LookupByIDTemplate: map[string]string{
+					"tvdb": fanartTVLookup,
+				},
+				ArtworkMap: map[string]string{
+					"poster":        "tvposter.0.url",
+					"backdrop":      "showbackground.0.url",
+					"logo":          "hdtvlogo.0.url",
+					"clearart":      "hdclearart.0.url",
+					"banner":        "tvbanner.0.url",
+					"season-poster": "seasonposter[season={sequence}].url",
+				},
+				ImpliedMediaFields:   map[string]string{"media.class": "episode"},
+				MinRequestIntervalMS: fanartRequestIntervalMS,
+			},
 			// TVmaze needs no key or account (tvmaze.com/api, read
 			// 2026-11-14). Summaries are HTML and stay unmapped.
 			{
@@ -1155,10 +1223,11 @@ func tvdbArtwork(slug string) string {
 	return "data.artworks[type={ref.artwork-types:data[slug=" + slug + ",recordType=series].id}].image"
 }
 
-// The credits TMDB and TheTVDB require wherever their metadata is shown
-// (themoviedb.org API FAQ; thetvdb.com/api-information#attribution, both read
-// 2026-11-11). TheTVDB's text is its published sample; a negotiated license
-// may set different wording.
+// The credits TMDB, TheTVDB and fanart.tv require wherever their metadata or
+// artwork is shown (themoviedb.org API FAQ; thetvdb.com/api-information#attribution,
+// both read 2026-11-11; fanart.tv API terms require a visible credit and link).
+// TheTVDB's text is its published sample; a negotiated license may set
+// different wording.
 var (
 	tmdbAttribution = &sdk.Attribution{
 		Text: sdk.L("This product uses the TMDB API but is not endorsed or certified by TMDB."),
@@ -1167,6 +1236,16 @@ var (
 	tvdbAttribution = &sdk.Attribution{
 		Text: sdk.L("Metadata provided by TheTVDB. Please consider adding missing information or subscribing."),
 		URL:  "https://www.thetvdb.com",
+	}
+	// fanart.tv API terms require a visible credit and link back to fanart.tv.
+	fanartAttribution = &sdk.Attribution{
+		Text: sdk.L("Artwork provided by fanart.tv."),
+		URL:  "https://fanart.tv",
+	}
+	fanartCredentialHelp = &sdk.CredentialHelp{
+		Label:     sdk.L("fanart.tv project API key"),
+		HelpURL:   "https://fanart.tv/get-an-api-key/",
+		HelpLabel: sdk.L("Get a key at fanart.tv"),
 	}
 )
 
@@ -1179,11 +1258,20 @@ var tvmazeAttribution = &sdk.Attribution{
 
 // Request spacing inside each source's published limit: TVmaze allows at least
 // 20 calls per 10 s per address; AniList allows 90 per minute, currently
-// lowered to 30. Core spaces requests per scraper ID, and the two AniList
-// scrapers share one token and address, so each takes half the budget.
+// lowered to 30; fanart.tv lookups are spaced at 1 s per request. Core spaces
+// requests per scraper ID, and the two AniList scrapers share one token and
+// address, so each takes half the budget.
 const (
+	fanartRequestIntervalMS  = 1000
 	tvmazeRequestIntervalMS  = 500
 	anilistRequestIntervalMS = 4000
+)
+
+// fanart.tv per-item lookup paths; the optional personal key rides as
+// client_key from plugin config while the project key rides via AuthStyle.
+const (
+	fanartMovieLookup = "/movies/{id}?client_key={config.fanart-client-key}"
+	fanartTVLookup    = "/tv/{id}?client_key={config.fanart-client-key}"
 )
 
 // anilistTokenRef names the operator's own AniList access token.

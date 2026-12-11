@@ -1,0 +1,90 @@
+{
+  "name": "Example Series",
+  "thetvdb_id": "70001",
+  "tvposter": [
+    {
+      "id": "2001",
+      "url": "https://assets.fanart.tv/fanart/tv/70001/tvposter/example-1.png",
+      "lang": "en",
+      "likes": "9"
+    },
+    {
+      "id": "2002",
+      "url": "https://assets.fanart.tv/fanart/tv/70001/tvposter/example-2.png",
+      "lang": "en",
+      "likes": "3"
+    }
+  ],
+  "showbackground": [
+    {
+      "id": "2003",
+      "url": "https://assets.fanart.tv/fanart/tv/70001/showbackground/example-1.png",
+      "lang": "00",
+      "likes": "8"
+    },
+    {
+      "id": "2004",
+      "url": "https://assets.fanart.tv/fanart/tv/70001/showbackground/example-2.png",
+      "lang": "00",
+      "likes": "2"
+    }
+  ],
+  "hdtvlogo": [
+    {
+      "id": "2005",
+      "url": "https://assets.fanart.tv/fanart/tv/70001/hdtvlogo/example-1.png",
+      "lang": "en",
+      "likes": "7"
+    },
+    {
+      "id": "2006",
+      "url": "https://assets.fanart.tv/fanart/tv/70001/hdtvlogo/example-2.png",
+      "lang": "en",
+      "likes": "1"
+    }
+  ],
+  "hdclearart": [
+    {
+      "id": "2007",
+      "url": "https://assets.fanart.tv/fanart/tv/70001/hdclearart/example-1.png",
+      "lang": "en",
+      "likes": "6"
+    },
+    {
+      "id": "2008",
+      "url": "https://assets.fanart.tv/fanart/tv/70001/hdclearart/example-2.png",
+      "lang": "en",
+      "likes": "1"
+    }
+  ],
+  "tvbanner": [
+    {
+      "id": "2009",
+      "url": "https://assets.fanart.tv/fanart/tv/70001/tvbanner/example-1.png",
+      "lang": "en",
+      "likes": "5"
+    },
+    {
+      "id": "2010",
+      "url": "https://assets.fanart.tv/fanart/tv/70001/tvbanner/example-2.png",
+      "lang": "en",
+      "likes": "0"
+    }
+  ],
+  "seasonposter": [
+    {
+      "id": "2011",
+      "url": "https://assets.fanart.tv/fanart/tv/70001/seasonposter/example-s1.png",
+      "lang": "en",
+      "likes": "4",
+      "season": "1"
+    },
+    {
+      "id": "2012",
+      "url": "https://assets.fanart.tv/fanart/tv/70001/seasonposter/example-s2.png",
+      "lang": "en",
+      "likes": "2",
+      "season": "2"
+    }
+  ]
+}

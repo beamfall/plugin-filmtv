@@ -500,9 +500,11 @@ func TestBundleCompatibleWithPinnedSDK(t *testing.T) {
 // visible credit with a link wherever their metadata is shown (CORE-1126).
 func TestCredentialedScrapersDeclareAttribution(t *testing.T) {
 	want := map[string]string{
-		"tmdb-movie":  "https://www.themoviedb.org",
-		"tmdb-tv":     "https://www.themoviedb.org",
-		"tvdb-series": "https://www.thetvdb.com",
+		"tmdb-movie":   "https://www.themoviedb.org",
+		"tmdb-tv":      "https://www.themoviedb.org",
+		"tvdb-series":  "https://www.thetvdb.com",
+		"fanart-movie": "https://fanart.tv",
+		"fanart-tv":    "https://fanart.tv",
 	}
 	for _, scraper := range filmtv.Bundle().Scrapers {
 		link, ok := want[scraper.ID]

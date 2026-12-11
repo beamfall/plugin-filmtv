@@ -1,0 +1,89 @@
+{
+  "name": "Example Movie",
+  "tmdb_id": "603",
+  "imdb_id": "tt0000603",
+  "movieposter": [
+    {
+      "id": "1001",
+      "url": "https://assets.fanart.tv/fanart/movies/603/movieposter/example-1.png",
+      "lang": "en",
+      "likes": "9"
+    },
+    {
+      "id": "1002",
+      "url": "https://assets.fanart.tv/fanart/movies/603/movieposter/example-2.png",
+      "lang": "en",
+      "likes": "4"
+    }
+  ],
+  "moviebackground": [
+    {
+      "id": "1003",
+      "url": "https://assets.fanart.tv/fanart/movies/603/moviebackground/example-1.png",
+      "lang": "00",
+      "likes": "8"
+    },
+    {
+      "id": "1004",
+      "url": "https://assets.fanart.tv/fanart/movies/603/moviebackground/example-2.png",
+      "lang": "00",
+      "likes": "3"
+    }
+  ],
+  "hdmovielogo": [
+    {
+      "id": "1005",
+      "url": "https://assets.fanart.tv/fanart/movies/603/hdmovielogo/example-1.png",
+      "lang": "en",
+      "likes": "7"
+    },
+    {
+      "id": "1006",
+      "url": "https://assets.fanart.tv/fanart/movies/603/hdmovielogo/example-2.png",
+      "lang": "en",
+      "likes": "2"
+    }
+  ],
+  "hdmovieclearart": [
+    {
+      "id": "1007",
+      "url": "https://assets.fanart.tv/fanart/movies/603/hdmovieclearart/example-1.png",
+      "lang": "en",
+      "likes": "6"
+    },
+    {
+      "id": "1008",
+      "url": "https://assets.fanart.tv/fanart/movies/603/hdmovieclearart/example-2.png",
+      "lang": "en",
+      "likes": "1"
+    }
+  ],
+  "moviebanner": [
+    {
+      "id": "1009",
+      "url": "https://assets.fanart.tv/fanart/movies/603/moviebanner/example-1.png",
+      "lang": "en",
+      "likes": "5"
+    },
+    {
+      "id": "1010",
+      "url": "https://assets.fanart.tv/fanart/movies/603/moviebanner/example-2.png",
+      "lang": "en",
+      "likes": "1"
+    }
+  ],
+  "moviedisc": [
+    {
+      "id": "1011",
+      "url": "https://assets.fanart.tv/fanart/movies/603/moviedisc/example-1.png",
+      "lang": "en",
+      "likes": "4"
+    },
+    {
+      "id": "1012",
+      "url": "https://assets.fanart.tv/fanart/movies/603/moviedisc/example-2.png",
+      "lang": "en",
+      "likes": "0"
+    }
+  ]
+}
