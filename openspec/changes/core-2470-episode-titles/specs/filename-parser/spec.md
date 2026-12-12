@@ -4,11 +4,8 @@
 
 The parser SHALL emit the text between the episode token and the first release tag or bracket as the
 Media field `episode-title`, trimmed of separators, and SHALL emit no such field when that text is
-empty or the file is not an episode. Release tags include dynamic-range, audio and streaming-source
-tags (`DV`, `DoVi`, `HDR`, `HDR10+`, `SDR`, `Atmos`, `ATVP`); one that is also a word in a title
-(`DV`, `HDR`, `Atmos`) ends the title only before a resolution or more release tags, or as the last
-word, so a real title word in that position is dropped until identification names the episode. The bundle
-SHALL declare `episode-title` as a searchable text Media field.
+empty or the file is not an episode. The bundle SHALL declare `episode-title` as a searchable text
+Media field.
 
 #### Scenario: Title before release tags
 
@@ -35,6 +32,15 @@ SHALL declare `episode-title` as a searchable text Media field.
 - **WHEN** the file is `Pioneer One S01E01.mkv`
 - **THEN** no `episode-title` field is emitted
 
+## ADDED Requirements
+
+### Requirement: Release tags end the episode title
+
+Release tags include dynamic-range, audio and streaming-source tags (`DV`, `DoVi`, `HDR`, `HDR10+`,
+`SDR`, `Atmos`, `ATVP`). A tag that is also a word in a title (`DV`, `HDR`, `Atmos`) SHALL end the
+title only before a resolution or more release tags, or as the last word, so a real title word in
+that position is dropped until identification names the episode.
+
 #### Scenario: Dynamic-range tag right after the episode token
 
 - **WHEN** the file is `ted.lasso.s03e08.dv.2160p.web.h265-ggez.mkv`
@@ -54,8 +60,6 @@ SHALL declare `episode-title` as a searchable text Media field.
 
 - **WHEN** the file is `Show.S01E01.Letter.to.DV.1080p.mkv`
 - **THEN** `episode-title` is `Letter to`
-
-## ADDED Requirements
 
 ### Requirement: Film named like a release word
 
