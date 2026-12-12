@@ -366,3 +366,22 @@ func TestTMDBCreditsTrace(t *testing.T) {
 		},
 	}})
 }
+
+// TestTMDBAndTVDBDeclareRequestSpacing: TMDB allows roughly 40 requests per
+// 10 s per address across both scrapers; TheTVDB scrapers are spaced too.
+func TestTMDBAndTVDBDeclareRequestSpacing(t *testing.T) {
+	tmdbPer10s := 0
+	for _, id := range []string{"tmdb-movie", "tmdb-tv"} {
+		scraper := scraperByID(t, id)
+		if scraper.MinRequestIntervalMS <= 0 {
+			t.Fatalf("%s declares no request spacing", id)
+		}
+		tmdbPer10s += 10000 / scraper.MinRequestIntervalMS
+	}
+	if tmdbPer10s > 40 {
+		t.Errorf("TMDB scrapers together allow %d requests per 10 s, want at most 40", tmdbPer10s)
+	}
+	if scraper := scraperByID(t, "tvdb-series"); scraper.MinRequestIntervalMS <= 0 {
+		t.Errorf("tvdb-series declares no request spacing")
+	}
+}

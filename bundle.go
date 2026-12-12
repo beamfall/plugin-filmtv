@@ -520,13 +520,14 @@ func Bundle() sdk.Bundle {
 		// its own SearchFieldMap/SearchArtworkMap — the full chain works.
 		Scrapers: []sdk.ScraperSpec{
 			{
-				ID:          "tmdb-movie",
-				DisplayName: sdk.L("TMDB (Movies)"),
-				Attribution: tmdbAttribution,
-				Kind:        "http-json",
-				Endpoint:    "https://api.themoviedb.org/3",
-				AuthRef:     "tmdb-api-key",
-				AuthStyle:   "query:api_key",
+				ID:                   "tmdb-movie",
+				DisplayName:          sdk.L("TMDB (Movies)"),
+				Attribution:          tmdbAttribution,
+				Kind:                 "http-json",
+				Endpoint:             "https://api.themoviedb.org/3",
+				AuthRef:              "tmdb-api-key",
+				AuthStyle:            "query:api_key",
+				MinRequestIntervalMS: tmdbRequestIntervalMS,
 				// GET /search/movie — {"results": [{id, title, overview,
 				// release_date, poster_path, backdrop_path}, …]}.
 				SearchTemplate:  "/search/movie?query={query}",
@@ -630,13 +631,14 @@ func Bundle() sdk.Bundle {
 				},
 			},
 			{
-				ID:          "tmdb-tv",
-				DisplayName: sdk.L("TMDB (TV)"),
-				Attribution: tmdbAttribution,
-				Kind:        "http-json",
-				Endpoint:    "https://api.themoviedb.org/3",
-				AuthRef:     "tmdb-api-key",
-				AuthStyle:   "query:api_key",
+				ID:                   "tmdb-tv",
+				DisplayName:          sdk.L("TMDB (TV)"),
+				Attribution:          tmdbAttribution,
+				Kind:                 "http-json",
+				Endpoint:             "https://api.themoviedb.org/3",
+				AuthRef:              "tmdb-api-key",
+				AuthStyle:            "query:api_key",
+				MinRequestIntervalMS: tmdbRequestIntervalMS,
 				// GET /search/tv — {"results": [{id, name, overview,
 				// first_air_date, poster_path, backdrop_path}, …]}.
 				SearchTemplate:  "/search/tv?query={query}",
@@ -824,7 +826,8 @@ func Bundle() sdk.Bundle {
 				},
 				// TVDB v4 auth: POST /login {"apikey": <key>, "pin": <PIN>} →
 				// {"data": {"token": <JWT>}}, then Bearer — pure data.
-				AuthStyle: "login-bearer",
+				AuthStyle:            "login-bearer",
+				MinRequestIntervalMS: tvdbRequestIntervalMS,
 				Login: &sdk.LoginSpec{
 					Path:         "/login",
 					SecretField:  "pin",
@@ -1288,8 +1291,12 @@ var tvmazeAttribution = &sdk.Attribution{
 // 20 calls per 10 s per address; AniList allows 90 per minute, currently
 // lowered to 30; fanart.tv lookups are spaced at 1 s per request. Core spaces
 // requests per scraper ID, and the two AniList scrapers share one token and
-// address, so each takes half the budget.
+// address, so each takes half the budget. TMDB publishes roughly 40 requests
+// per 10 s per address across both of its scrapers, so each takes 500 ms; TheTVDB
+// publishes no hard limit and is spaced at 500 ms.
 const (
+	tmdbRequestIntervalMS    = 500
+	tvdbRequestIntervalMS    = 500
 	fanartRequestIntervalMS  = 1000
 	tvmazeRequestIntervalMS  = 500
 	anilistRequestIntervalMS = 4000
