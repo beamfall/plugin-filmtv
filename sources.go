@@ -124,12 +124,15 @@ func (s multiUserSource) Categories() []string {
 	return slices.Clone(s.supported)
 }
 
-// ItemsBySourceUser supplies Core with account-specific playback state and ratings.
+// ItemsBySourceUser supplies Core with account-specific playback state, ratings
+// and favourites. The SDK has no favourites category, so favourites travel with
+// the ratings category (CORE-2895).
 // Library-wide collection memberships are available under each source-user key.
 func (s multiUserSource) ItemsBySourceUser(ctx context.Context) (map[string][]sdk.ForeignItem, error) {
 	options := foreignimport.ReadOptions{
 		WatchState:  s.categories == nil || slices.Contains(s.categories, sdk.CategoryWatchState),
 		Ratings:     slices.Contains(s.categories, sdk.CategoryRatings),
+		Favorites:   slices.Contains(s.categories, sdk.CategoryRatings),
 		Collections: slices.Contains(s.categories, sdk.CategoryCollections),
 	}
 	accounts, memberships, err := s.readByUser(ctx, s.dbPath, options)
@@ -167,6 +170,7 @@ func (s multiUserSource) ItemsBySourceUser(ctx context.Context) (map[string][]sd
 			if row.Rating != nil {
 				item.Rating = sdk.Rating{Present: true, Value: *row.Rating, Scale: 10}
 			}
+			item.Favorite = row.Favorite
 			items = append(items, item)
 		}
 		byUser[account] = append(items, collectionItems...)
@@ -219,7 +223,8 @@ var (
 	plexCategories     = []string{sdk.CategoryWatchState, sdk.CategoryRatings, sdk.CategoryCollections}
 	jellyfinCategories = []string{sdk.CategoryWatchState, sdk.CategoryRatings, sdk.CategoryCollections}
 	// Emby's API never stored a rating in the CORE-2678 observation, so Emby
-	// advertises no ratings.
+	// advertises no ratings, and so no favourites: they ride the ratings category.
+	// ReadEmbyByUser reads isFavorite when ReadOptions.Favorites is set.
 	embyCategories = []string{sdk.CategoryWatchState, sdk.CategoryCollections}
 )
 

@@ -431,6 +431,8 @@ func TestJellyfinAndEmbySourcesItemsBySourceUser(t *testing.T) {
 			('s', 1, '/s', NULL, 'MediaBrowser.Controller.Entities.Movies.BoxSet', 'Set')`,
 		`INSERT INTO UserData VALUES ('a', 'U1', 'ka', 1, 0, '2024-01-02 03:04:05', NULL),
 			('b', 'U1', 'kb', 0, 0, NULL, 7.5)`,
+		`ALTER TABLE UserData ADD COLUMN IsFavorite INTEGER NOT NULL DEFAULT 0`,
+		`UPDATE UserData SET IsFavorite = 1 WHERE ItemId = 'b'`,
 		`INSERT INTO LinkedChildren VALUES ('s', 3, 'b')`,
 	})
 	embyPath := filepath.Join(t.TempDir(), "library.db")
@@ -459,12 +461,12 @@ func TestJellyfinAndEmbySourcesItemsBySourceUser(t *testing.T) {
 		want       map[string][]sdk.ForeignItem
 	}{
 		{name: "jellyfin all", source: NewJellyfinSourceForCategories(jellyfinPath, all), categories: all, want: map[string][]sdk.ForeignItem{
-			"owner#U1": {watched, {Path: "/b.mkv", Rating: sdk.Rating{Present: true, Value: 7.5, Scale: 10}}, jellyfinMember},
+			"owner#U1": {watched, {Path: "/b.mkv", Rating: sdk.Rating{Present: true, Value: 7.5, Scale: 10}, Favorite: true}, jellyfinMember},
 			"idle#U2":  {jellyfinMember},
 		}},
 		{name: "jellyfin ratings", source: NewJellyfinSourceForCategories(jellyfinPath, []string{sdk.CategoryRatings}),
 			categories: []string{sdk.CategoryRatings}, want: map[string][]sdk.ForeignItem{
-				"owner#U1": {{Path: "/b.mkv", Rating: sdk.Rating{Present: true, Value: 7.5, Scale: 10}}},
+				"owner#U1": {{Path: "/b.mkv", Rating: sdk.Rating{Present: true, Value: 7.5, Scale: 10}, Favorite: true}},
 				"idle#U2":  nil,
 			}},
 		{name: "jellyfin legacy factory", source: NewJellyfinSource(jellyfinPath),

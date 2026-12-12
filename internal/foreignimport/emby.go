@@ -27,6 +27,9 @@ var (
 		{"TypedBaseItems", []string{"Path", "UserDataKey", "RunTimeTicks"}},
 		{"UserDatas", []string{"key", "Played", "PlaybackPositionTicks", "LastPlayedDate"}},
 	}
+	emby410FavoriteColumns = []tableColumns{
+		{"UserDatas", []string{"isFavorite"}},
+	}
 	emby410CollectionColumns = []tableColumns{
 		{"MediaItems", []string{"Name"}},
 		{"ItemLinks2", []string{"ItemId", "Type", "LinkedId", "LinkOrder"}},
@@ -53,7 +56,15 @@ const (
 		ORDER BY 1 COLLATE BINARY, 2 COLLATE BINARY, 3, 4, 5, 6`
 	embyLegacyQuery       = embyLegacyQueryHead + embyNoUserColumn + embyLegacyQueryTail
 	embyLegacyByUserQuery = embyLegacyQueryHead + embyUserColumn + embyLegacyQueryTail
-	emby410Query          = `
+	emby410FavoriteQuery  = `
+		SELECT mi.Path, ` + embyUserColumn + `
+		FROM UserDatas ud
+		JOIN MediaItems mi ON mi.UserDataKeyId = ud.UserDataKeyId
+		WHERE mi.Path IS NOT NULL AND mi.Path <> ''
+		  AND mi.type NOT IN (` + embyContainerTypes + `)
+		  AND ud.isFavorite = 1
+		ORDER BY mi.Path COLLATE BINARY, ud.userId, mi.Id`
+	emby410Query = `
 		SELECT mi.Path, ` + embyUserColumn + `,
 		       COALESCE(ud.played, 0), COALESCE(ud.playbackPositionTicks, 0),
 		       COALESCE(ud.LastPlayedDateInt, 0), COALESCE(mi.RunTimeTicks, 0)
@@ -204,8 +215,9 @@ func embyLastPlayed(value any) time.Time {
 // library.db, and every user there is a key even with no state. Without
 // users.db the key is `#Id`, and every user with a UserDatas row is a key. On
 // the older layout the key is `#<userId>`, or `#` when the row's userId is null
-// or UserDatas has no userId column, and there are no collections. Ratings and favourites are not read: the Emby API observed for
-// CORE-2678 never stored a rating, and favourites wait for CORE-2895.
+// or UserDatas has no userId column, and there are no collections. Ratings are not read: the Emby API observed for
+// CORE-2678 never stored a rating. Favourites (UserDatas.isFavorite, CORE-2895)
+// are read on the 4.10 layout only; the older layout has none.
 func ReadEmbyByUser(ctx context.Context, path string, options ReadOptions) (map[string][]UserItem, []CollectionMember, error) {
 	db, err := openReadOnly(path)
 	if err != nil {
@@ -234,6 +246,15 @@ func ReadEmbyByUser(ctx context.Context, path string, options ReadOptions) (map[
 			}
 		}
 	}
+	if options.Favorites && schema.modern {
+		tables, err := readTableColumns(ctx, db, "emby", "UserDatas")
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := requireColumns(tables, errEmbyUnknown, emby410FavoriteColumns); err != nil {
+			return nil, nil, err
+		}
+	}
 	users := make(map[string][]UserItem, len(names))
 	for id, name := range names {
 		users[name+"#"+id] = nil
@@ -248,6 +269,11 @@ func ReadEmbyByUser(ctx context.Context, path string, options ReadOptions) (map[
 			return nil, nil, err
 		}
 	}
+	if options.Favorites && schema.modern {
+		if err := addEmbyFavorites(ctx, db, names, users); err != nil {
+			return nil, nil, err
+		}
+	}
 	if !options.Collections || !schema.modern {
 		return users, nil, nil
 	}
@@ -256,6 +282,43 @@ func ReadEmbyByUser(ctx context.Context, path string, options ReadOptions) (map[
 		return nil, nil, err
 	}
 	return users, members, nil
+}
+
+// addEmbyFavorites marks each user's favourite files on users: an item the
+// user already has gets Favorite set, any other is added carrying nothing else.
+func addEmbyFavorites(ctx context.Context, db *sql.DB, names map[string]string, users map[string][]UserItem) error {
+	rows, err := db.QueryContext(ctx, emby410FavoriteQuery)
+	if err != nil {
+		return fmt.Errorf("query emby favourites: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	index := make(map[string]map[string]int)
+	for rows.Next() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var path, userID string
+		if err := rows.Scan(&path, &userID); err != nil {
+			return fmt.Errorf("scan emby favourite: %w", err)
+		}
+		key := names[userID] + "#" + userID
+		if index[key] == nil {
+			index[key] = make(map[string]int, len(users[key]))
+			for i, item := range users[key] {
+				index[key][item.Path] = i
+			}
+		}
+		if i, ok := index[key][path]; ok {
+			users[key][i].Favorite = true
+			continue
+		}
+		index[key][path] = len(users[key])
+		users[key] = append(users[key], UserItem{WatchRow: WatchRow{Path: path}, Favorite: true})
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate emby favourites: %w", err)
+	}
+	return nil
 }
 
 // readEmbyUserIDs returns every 4.10 UserDatas.userId with no name, for a

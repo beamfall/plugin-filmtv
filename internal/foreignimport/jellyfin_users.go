@@ -20,6 +20,7 @@ const (
 		       b.Path, UPPER(u.UserId), u.ItemId,
 		       COALESCE(u.Played, 0), COALESCE(u.PlaybackPositionTicks, 0),
 		       COALESCE(u.LastPlayedDate, ''), CAST(COALESCE(b.RunTimeTicks, 0) AS TEXT), `
+	jellyfinUserItemsMid  = `, `
 	jellyfinUserItemsTail = `
 		FROM UserData u
 		JOIN BaseItems b ON b.Id = u.ItemId
@@ -28,9 +29,21 @@ const (
 		ORDER BY UPPER(u.UserId) COLLATE BINARY, b.Path COLLATE BINARY,
 		         u.ItemId COLLATE BINARY, u.CustomDataKey COLLATE BINARY,
 		         u.UserId COLLATE BINARY`
-	jellyfinUserItemsQuery      = jellyfinUserItemsHead + "NULL" + jellyfinUserItemsTail
-	jellyfinRatedUserItemsQuery = jellyfinUserItemsHead + "u.Rating" + jellyfinUserItemsTail
 )
+
+// jellyfinUserItemsQuery selects the rating and favourite columns only when
+// the run reads them, so a database without either column still imports watch
+// state.
+func jellyfinUserItemsQuery(options ReadOptions) string {
+	rating, favorite := "NULL", "0"
+	if options.Ratings {
+		rating = "u.Rating"
+	}
+	if options.Favorites {
+		favorite = "COALESCE(u.IsFavorite, 0)"
+	}
+	return jellyfinUserItemsHead + rating + jellyfinUserItemsMid + favorite + jellyfinUserItemsTail
+}
 
 // ReadJellyfinByUser returns Jellyfin 12 user state keyed by source user
 // (`Username#Id`) and the BoxSet memberships shared by every user. Every user
@@ -38,8 +51,10 @@ const (
 //
 // Watch state is chosen per entry as StreamJellyfinWatchRows chooses it. A
 // rating (0 to 10) comes from the best copy that has one, ranked the same way,
-// so a rated-only item carries a rating and no watch state. Favourites are not
-// read (CORE-2895).
+// so a rated-only item carries a rating and no watch state. A favourite
+// (UserData.IsFavorite, CORE-2895) is set when any copy of the entry has it,
+// since Jellyfin may write it to only the item-uuid data key; a favourite-only
+// item carries neither a rating nor watch state.
 func ReadJellyfinByUser(ctx context.Context, path string, options ReadOptions) (map[string][]UserItem, []CollectionMember, error) {
 	db, err := openReadOnly(path)
 	if err != nil {
@@ -49,6 +64,9 @@ func ReadJellyfinByUser(ctx context.Context, path string, options ReadOptions) (
 	extra := [][]tableColumns{jellyfinUserColumns}
 	if options.Ratings {
 		extra = append(extra, jellyfinRatingColumns)
+	}
+	if options.Favorites {
+		extra = append(extra, jellyfinFavoriteColumns)
 	}
 	if options.Collections {
 		extra = append(extra, jellyfinCollectionColumns)
@@ -92,14 +110,10 @@ func readJellyfinUserKeys(ctx context.Context, db *sql.DB) (map[string][]UserIte
 
 func readJellyfinUserItems(ctx context.Context, db *sql.DB, options ReadOptions) (map[string][]UserItem, error) {
 	users, err := readJellyfinUserKeys(ctx, db)
-	if err != nil || (!options.WatchState && !options.Ratings) {
+	if err != nil || (!options.WatchState && !options.Ratings && !options.Favorites) {
 		return users, err
 	}
-	query := jellyfinUserItemsQuery
-	if options.Ratings {
-		query = jellyfinRatedUserItemsQuery
-	}
-	rows, err := db.QueryContext(ctx, query)
+	rows, err := db.QueryContext(ctx, jellyfinUserItemsQuery(options))
 	if err != nil {
 		return nil, fmt.Errorf("query jellyfin user state: %w", err)
 	}
@@ -109,13 +123,14 @@ func readJellyfinUserItems(ctx context.Context, db *sql.DB, options ReadOptions)
 		key, bestKey string
 		best, rated  jellyfinCopy
 		rating       *float64
+		favorite     bool
 		pending      bool
 	)
 	emit := func() error {
 		if !pending {
 			return nil
 		}
-		item := UserItem{WatchRow: WatchRow{Path: best.path}, Rating: rating}
+		item := UserItem{WatchRow: WatchRow{Path: best.path}, Rating: rating, Favorite: favorite}
 		if options.WatchState && best.hasWatchState() {
 			row, err := best.watchRow()
 			if err != nil {
@@ -123,7 +138,7 @@ func readJellyfinUserItems(ctx context.Context, db *sql.DB, options ReadOptions)
 			}
 			item.WatchRow, item.HasWatchState = row, true
 		}
-		if item.HasWatchState || item.Rating != nil {
+		if item.HasWatchState || item.Rating != nil || item.Favorite {
 			users[bestKey] = append(users[bestKey], item)
 		}
 		return nil
@@ -137,9 +152,10 @@ func readJellyfinUserItems(ctx context.Context, db *sql.DB, options ReadOptions)
 			played     int64
 			lastPlayed string
 			copyRating *float64
+			copyFav    int64
 		)
 		if err := rows.Scan(&key, &c.path, &c.userID, &c.itemID, &played, &c.positionTicks,
-			&lastPlayed, &c.runTimeTicks, &copyRating); err != nil {
+			&lastPlayed, &c.runTimeTicks, &copyRating, &copyFav); err != nil {
 			return nil, fmt.Errorf("scan jellyfin user state: %w", err)
 		}
 		c.setScanned(played, lastPlayed)
@@ -150,13 +166,14 @@ func readJellyfinUserItems(ctx context.Context, db *sql.DB, options ReadOptions)
 			if copyRating != nil && (rating == nil || c.beats(rated)) {
 				rated, rating = c, copyRating
 			}
+			favorite = favorite || copyFav != 0
 			continue
 		}
 		if err := emit(); err != nil {
 			return nil, err
 		}
 		best, bestKey, pending = c, key, true
-		rated, rating = c, copyRating
+		rated, rating, favorite = c, copyRating, copyFav != 0
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate jellyfin user state: %w", err)

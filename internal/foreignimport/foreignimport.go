@@ -172,6 +172,8 @@ type UserItem struct {
 	WatchRow
 	HasWatchState bool
 	Rating        *float64
+	// Favorite is true when the source marks the file a favourite for this user.
+	Favorite bool
 }
 
 // CollectionMember is a file's position in a library-wide collection.
@@ -185,6 +187,7 @@ type CollectionMember struct {
 type ReadOptions struct {
 	WatchState  bool
 	Ratings     bool
+	Favorites   bool
 	Collections bool
 }
 
@@ -363,6 +366,7 @@ var jellyfinColumns = []tableColumns{
 var (
 	jellyfinUserColumns       = []tableColumns{{"Users", []string{"Id", "Username"}}}
 	jellyfinRatingColumns     = []tableColumns{{"UserData", []string{"Rating"}}}
+	jellyfinFavoriteColumns   = []tableColumns{{"UserData", []string{"IsFavorite"}}}
 	jellyfinCollectionColumns = []tableColumns{
 		{"BaseItems", []string{"Type", "Name"}},
 		{"LinkedChildren", []string{"ParentId", "SortOrder", "ChildId"}},
