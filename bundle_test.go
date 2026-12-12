@@ -523,6 +523,11 @@ func TestCredentialedScrapersDeclareAttribution(t *testing.T) {
 		if scraper.Attribution.Text.Resolve("") == "" {
 			t.Errorf("scraper %s attribution has no text", scraper.ID)
 		}
+		if strings.HasPrefix(scraper.ID, "tmdb") || strings.HasPrefix(scraper.ID, "tvdb") {
+			if scraper.Attribution.Notice.Resolve("") == "" {
+				t.Errorf("scraper %s attribution declares no notice (CORE-1447)", scraper.ID)
+			}
+		}
 	}
 	for id := range want {
 		t.Errorf("scraper %s not found", id)

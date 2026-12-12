@@ -1258,10 +1258,14 @@ var (
 	tmdbAttribution = &sdk.Attribution{
 		Text: sdk.L("This product uses the TMDB API but is not endorsed or certified by TMDB."),
 		URL:  "https://www.themoviedb.org",
+		// TMDB's terms ask for this fixed sentence beside the credit (CORE-1447).
+		Notice: sdk.L("This product uses the TMDB API but is not endorsed or certified by TMDB."),
 	}
 	tvdbAttribution = &sdk.Attribution{
 		Text: sdk.L("Metadata provided by TheTVDB. Please consider adding missing information or subscribing."),
 		URL:  "https://www.thetvdb.com",
+		// TheTVDB's attribution page asks for this sentence with the credit (CORE-1447).
+		Notice: sdk.L("Metadata provided by TheTVDB. Please consider adding missing information or subscribing."),
 	}
 	// fanart.tv API terms require a visible credit and link back to fanart.tv.
 	fanartAttribution = &sdk.Attribution{
