@@ -154,3 +154,19 @@ func TestParseWithContextFamilyScopeDecidesTVOrFilm(t *testing.T) {
 		})
 	}
 }
+
+func TestParseWithContextTVScopeLeavesUnparsableFileUnclassified(t *testing.T) {
+	parser := New()
+	for _, path := range []string{
+		"/mnt/user/media/Random Stuff/holiday clip.mkv",
+		"/mnt/user/media/Heat (1995)/Heat.1995.mkv",
+	} {
+		got, ok := parser.ParseWithContext(path, sdk.ParseProbe{}, sdk.ParseContext{FamilyScope: "tvshows"})
+		if !ok {
+			t.Fatalf("ParseWithContext(%q) refused", path)
+		}
+		if got.Class != "" {
+			t.Fatalf("tvshows scope %q classified as %q, want unclassified", path, got.Class)
+		}
+	}
+}
