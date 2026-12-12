@@ -33,3 +33,24 @@ func TestAnimeSeasonSuffixReadsSeason(t *testing.T) {
 		t.Errorf("a film titled with Season parsed as an episode: %+v", got)
 	}
 }
+
+// TestAbsoluteRangeReadsBothNumbers pins a dashed absolute range (CORE-2718):
+// both forms are episodes 1 to 2, while a numeric-looking title stays a title.
+func TestAbsoluteRangeReadsBothNumbers(t *testing.T) {
+	cases := []struct {
+		path string
+		want sdk.ParsedMedia
+	}{
+		{"/tv/Show - 01 - 02.mkv", sdk.ParsedMedia{Title: "Show", Class: "episode", Index: 1, IndexEnd: 2, AbsoluteOrdinal: 1}},
+		{"/tv/Show - 01-02.mkv", sdk.ParsedMedia{Title: "Show", Class: "episode", Index: 1, IndexEnd: 2, AbsoluteOrdinal: 1}},
+		{"/tv/Show - 12 - Class of 1999.mkv", sdk.ParsedMedia{Title: "Show", Class: "episode", Index: 12, AbsoluteOrdinal: 12}},
+		{"/tv/Show - 107 - Strange Bedfellows.mkv", sdk.ParsedMedia{Title: "Show", Class: "episode", Index: 107, AbsoluteOrdinal: 107}},
+	}
+	for _, c := range cases {
+		got, ok := New().Parse(c.path, sdk.ParseProbe{})
+		if !ok || got.Title != c.want.Title || got.Class != c.want.Class || got.Index != c.want.Index ||
+			got.IndexEnd != c.want.IndexEnd || got.AbsoluteOrdinal != c.want.AbsoluteOrdinal {
+			t.Errorf("%s: got %+v ok=%v, want %+v", c.path, got, ok, c.want)
+		}
+	}
+}

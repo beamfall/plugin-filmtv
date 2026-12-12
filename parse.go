@@ -112,7 +112,10 @@ var (
 	// A cour or season marker ending an anime series name ("Kingdom 3rd Season",
 	// "Show Season 2", "Show S2", "Show Part 2"): the season number is one of
 	// the groups.
-	reSeasonSuffix    = regexp.MustCompile(`[ ._]+(?:(\d{1,2})(?:st|nd|rd|th)[ ._]+season|season[ ._]+(\d{1,2})|s(\d{1,2})|part[ ._]+(\d{1,2}))$`)
+	reSeasonSuffix = regexp.MustCompile(`[ ._]+(?:(\d{1,2})(?:st|nd|rd|th)[ ._]+season|season[ ._]+(\d{1,2})|s(\d{1,2})|part[ ._]+(\d{1,2}))$`)
+	// A dashed absolute range ending the name ("Show - 01 - 02", "Show - 01-02"):
+	// the first and last episode numbers.
+	reAbsoluteRange   = regexp.MustCompile(`[ ._]-[ ._](\d{2,3})[ ._]*-[ ._]*(\d{2,3})(?:[ ._\-\[(]*$)`)
 	reAbsoluteEpisode = regexp.MustCompile(`(?:([ ._-])(0\d{3})|[ ._]-[ ._](\d{2,4})(?:v\d{1,2})?)(?:[ ._\-\[(]*$|[ ._]-[ ._])`)
 	// A CRC32 checksum bracket an anime release carries ("[ABCD1234]"):
 	// release noise, never title text, and a sign the file is an episode.
@@ -1292,6 +1295,14 @@ func findAbsoluteEpisode(path, title, lowerTitle, lower string) (episodeToken, b
 			}
 		}
 	}
+	indexEnd := 0
+	if rm := reAbsoluteRange.FindStringSubmatchIndex(lowerTitle); rm != nil {
+		first, last := atoi(lowerTitle[rm[2]:rm[3]]), atoi(lowerTitle[rm[4]:rm[5]])
+		if last > first && last-first <= 4 {
+			m = []int{rm[0], rm[1], -1, -1, -1, -1, rm[2], rm[3]}
+			indexEnd = last
+		}
+	}
 	if m == nil {
 		return episodeToken{}, false
 	}
@@ -1331,7 +1342,7 @@ func findAbsoluteEpisode(path, title, lowerTitle, lower string) (episodeToken, b
 	if index == 0 {
 		return episodeToken{}, false
 	}
-	token := episodeToken{start: m[0], end: m[1], index: index, seriesYear: seriesYear}
+	token := episodeToken{start: m[0], end: m[1], index: index, indexEnd: indexEnd, seriesYear: seriesYear}
 	// "Kingdom 3rd Season - 02" is season 3, episode 2: the season marker leaves
 	// the series name and the number is relative to that season.
 	if form == formDashed && !seriesYear {
