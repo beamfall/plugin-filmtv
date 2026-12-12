@@ -143,7 +143,7 @@ var (
 	reResolution = regexp.MustCompile(`^\d{3,4}[pi]$`)
 	// A 4-digit year, optionally parenthesized; range-guarded to 1900–2099 in
 	// code (the regexp only narrows the century).
-	reYear         = regexp.MustCompile(`\(?\b(19\d{2}|20\d{2})\b\)?`)
+	reYear         = regexp.MustCompile(`[(（]?\b(19\d{2}|20\d{2})\b[)）]?`)
 	providerIDTags = []providerIDTag{
 		{provider: "tmdb", pattern: regexp.MustCompile(`(?i)(?:\{tmdb(?:id)?-(\d+)\}|\[tmdbid-(\d+)\])`)},
 		{provider: "imdb", pattern: regexp.MustCompile(`(?i)(?:\{imdb-(tt\d+)\}|\[imdbid-(tt\d+)\])`)},
@@ -1598,7 +1598,14 @@ func findYear(name, lower string, episodeCut int) yearToken {
 		if episodeCut >= 0 && digitsStart >= episodeCut {
 			continue
 		}
-		paren := m[0] < digitsStart && name[m[0]] == '('
+		opened := m[0] < digitsStart
+		closed := m[1] > digitsEnd
+		if opened && !closed {
+			// A parenthesis that does not pair ("(2001 A Space Odyssey) 1968")
+			// is title text, not a parenthesized year.
+			continue
+		}
+		paren := opened
 		start := digitsStart
 		if paren {
 			start = m[0]
