@@ -238,7 +238,7 @@ func TestTMDBTVShowContainerTrace(t *testing.T) {
 			}},
 		Want: sdktest.ScraperTrace{
 			Requests: []sdktest.TraceRequest{{Role: "lookup", Method: "GET",
-				URL:  "https://api.themoviedb.org/3/tv/4242?append_to_response=credits,content_ratings",
+				URL:  "https://api.themoviedb.org/3/tv/4242?append_to_response=credits,content_ratings,images&include_image_language=en,null",
 				Auth: sdktest.AuthPlacement{Location: "query", Name: "api_key", InURL: true}}},
 			Fields: map[string]string{
 				"title":                        "L'Été d'Amélie",
@@ -354,7 +354,7 @@ func TestTMDBCreditsTrace(t *testing.T) {
 		},
 		Want: sdktest.ScraperTrace{
 			Requests: []sdktest.TraceRequest{{Role: "lookup", Method: "GET",
-				URL:  "https://api.themoviedb.org/3/tv/9001?append_to_response=credits,content_ratings",
+				URL:  "https://api.themoviedb.org/3/tv/9001?append_to_response=credits,content_ratings,images&include_image_language=en,null",
 				Auth: sdktest.AuthPlacement{Location: "query", Name: "api_key", InURL: true}}},
 			Fields: map[string]string{"title": "Credit Roster"},
 			Containers: []sdktest.TraceContainer{{

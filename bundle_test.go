@@ -9,6 +9,7 @@ import (
 
 	sdk "github.com/beamfall/plugin-sdk"
 	"github.com/beamfall/plugin-sdk/scrobble"
+	"github.com/beamfall/plugin-sdk/sdktest"
 
 	filmtv "github.com/beamfall/plugin-filmtv"
 )
@@ -67,8 +68,8 @@ func sourceKey(source sdk.SourceSpec) string {
 
 func TestProviderIDLookupTemplates(t *testing.T) {
 	want := map[string]map[string]string{
-		"tmdb-movie":  {"tmdb": "/movie/{id}?append_to_response=credits,release_dates"},
-		"tmdb-tv":     {"tmdb": "/tv/{id}?append_to_response=credits,content_ratings"},
+		"tmdb-movie":  {"tmdb": "/movie/{id}?append_to_response=credits,release_dates,images&include_image_language=en,null"},
+		"tmdb-tv":     {"tmdb": "/tv/{id}?append_to_response=credits,content_ratings,images&include_image_language=en,null"},
 		"tvdb-series": {"tvdb": "/series/{id}/extended?meta=translations", "imdb": "/search/remoteid/{id}", "tmdb": "/search/remoteid/{id}"},
 		"tvmaze-show": {"tvdb": "/lookup/shows?thetvdb={id}", "imdb": "/lookup/shows?imdb={id}"},
 	}
@@ -927,4 +928,59 @@ func TestHomeIsRecommendationsOnly(t *testing.T) {
 			t.Errorf("home section %q narrows to a class", section.ID)
 		}
 	}
+}
+
+// TestTMDBMovieLogoSlot proves the tmdb-movie scraper reads the best title logo from the folded-on
+// images response into the logo slot, and leaves the slot empty for a title TMDB has no logo for
+// (CORE-0470). The poster and backdrop mappings are unchanged.
+func TestTMDBMovieLogoSlot(t *testing.T) {
+	const image = "https://image.tmdb.org/t/p/original"
+	vector := func(name string, images any, wantArtwork map[string]string) sdktest.ScraperTraceVector {
+		doc := loadFixture(t, "tmdb-movie-standalone.json")
+		if images != nil {
+			doc["images"] = images
+		}
+		return sdktest.ScraperTraceVector{
+			Name:  name,
+			Spec:  scraperByID(t, "tmdb-movie"),
+			Input: sdktest.TraceInput{ID: "503", LookupDoc: doc},
+			Want: sdktest.ScraperTrace{
+				Requests: []sdktest.TraceRequest{{Role: "lookup", Method: "GET",
+					URL:  "https://api.themoviedb.org/3/movie/503?append_to_response=credits,release_dates,images&include_image_language=en,null",
+					Auth: sdktest.AuthPlacement{Location: "query", Name: "api_key", InURL: true}}},
+				Fields: map[string]string{
+					"title":                        "Standalone Feature",
+					"summary":                      "A synthetic movie document in the TMDB /movie/{id} shape.",
+					"year":                         "2001",
+					"popularity":                   "12.5",
+					"media.original-title":         "Standalone Feature",
+					"media.tagline":                "",
+					"media.release-date":           "2001-07-04",
+					"media.production-status":      "Released",
+					"media.community-rating":       "7.1",
+					"media.community-rating-votes": "840",
+				},
+				Artwork:    wantArtwork,
+				Containers: []sdktest.TraceContainer{},
+			},
+		}
+	}
+	base := map[string]string{
+		"poster":   image + "/movie-503-poster.jpg",
+		"backdrop": image + "/movie-503-backdrop.jpg",
+	}
+	withLogo := map[string]string{
+		"poster":   base["poster"],
+		"backdrop": base["backdrop"],
+		"logo":     image + "/movie-503-logo.png",
+	}
+	logos := map[string]any{"logos": []any{
+		map[string]any{"file_path": "/movie-503-logo.png", "iso_639_1": "en"},
+		map[string]any{"file_path": "/movie-503-logo-2.png", "iso_639_1": nil},
+	}}
+	sdktest.RunScraperTraceConformance(t, []sdktest.ScraperTraceVector{
+		vector("title with logos takes the first", logos, withLogo),
+		vector("title with an empty logo list leaves the slot empty", map[string]any{"logos": []any{}}, base),
+		vector("title with no images response leaves the slot empty", nil, base),
+	})
 }

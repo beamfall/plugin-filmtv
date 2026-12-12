@@ -64,8 +64,8 @@ const FilmSeriesFilmRelation = "film-series-film"
 // the credited-in maps, release_dates (movies) and content_ratings (series)
 // for the certification fields.
 const (
-	tmdbMovieLookup = "/movie/{id}?append_to_response=credits,release_dates"
-	tmdbTVLookup    = "/tv/{id}?append_to_response=credits,content_ratings"
+	tmdbMovieLookup = "/movie/{id}?append_to_response=credits,release_dates,images&include_image_language=en,null"
+	tmdbTVLookup    = "/tv/{id}?append_to_response=credits,content_ratings,images&include_image_language=en,null"
 )
 
 // tmdbMovieUSCertification picks the US theatrical (type 3) certification,
@@ -574,6 +574,11 @@ func Bundle() sdk.Bundle {
 				ArtworkMap: map[string]string{
 					"poster":   "poster_path",
 					"backdrop": "backdrop_path",
+					// Title-treatment logo (CORE-0470): TMDB sorts images.logos by vote,
+					// so the first entry is the best English or language-neutral logo
+					// (include_image_language=en,null on the lookup). Absent when TMDB
+					// has none, which leaves the slot empty.
+					"logo": "images.logos.0.file_path",
 				},
 				// Identifying through the movie scraper IS the movie-vs-episode
 				// classification: a successful apply writes the
@@ -705,6 +710,8 @@ func Bundle() sdk.Bundle {
 				ArtworkMap: map[string]string{
 					"poster":   "poster_path",
 					"backdrop": "backdrop_path",
+					// Title-treatment logo (CORE-0470); see the movie scraper.
+					"logo": "images.logos.0.file_path",
 					// Episode still slot (the season list's "thumb +
 					// synopsis"). TMDB's episode still lands on still_path;
 					// composed onto the same image CDN prefix and surfaced in

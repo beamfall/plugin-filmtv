@@ -99,7 +99,7 @@ func TestTMDBMovieFilmSeriesTrace(t *testing.T) {
 			Input: sdktest.TraceInput{ID: id, LookupDoc: loadFixture(t, fixture)},
 			Want: sdktest.ScraperTrace{
 				Requests: []sdktest.TraceRequest{{Role: "lookup", Method: "GET",
-					URL:  "https://api.themoviedb.org/3/movie/" + id + "?append_to_response=credits,release_dates",
+					URL:  "https://api.themoviedb.org/3/movie/" + id + "?append_to_response=credits,release_dates,images&include_image_language=en,null",
 					Auth: sdktest.AuthPlacement{Location: "query", Name: "api_key", InURL: true}}},
 				Fields: map[string]string{
 					"title":                        title,
