@@ -1,0 +1,3 @@
+- [x] Skip audio-layout `NxM` matches in `findShorthandEpisode`
+- [x] Pin the three Escaflowne forms and the four season-code guards in `audiolayout_test.go`
+- [x] Drop the Escaflowne mark from `testdata/ptt/unresolved.json`

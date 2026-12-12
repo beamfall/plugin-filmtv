@@ -78,6 +78,12 @@ var (
 	// matches (those numbers are far larger than a season/episode). A range
 	// ("1x01-1x02-1x03") is read by episodeChain with reSeasonXChainLink.
 	reSeasonX = regexp.MustCompile(`\b(\d{1,2})x(\d{1,3})\b`)
+	// reAudioLayoutBefore matches the text before an "NxM" candidate when that
+	// candidate is the tail of an audio channel layout count: an audio codec
+	// word (with its HD/MA/ES suffixes), then any earlier "5.1x2 +" layouts,
+	// then the layout's leading digit and dot ("AC3 5.1x2+2.0x3",
+	// "DTS-HD MA 5.1x2"). "Babylon.5.1x02" has no codec word, so stays a code.
+	reAudioLayoutBefore = regexp.MustCompile(`(?:ac-?3|e-?ac-?3|ddp?|truehd|atmos|flac|aac|opus|mp3|l?pcm|dts(?:[ ._-]?(?:hd|es|x))*(?:[ ._-]?(?:ma|hra))?)[ ._-]*(?:\d\.\d(?:x\d+)?\s*\+\s*)*\d\.$`)
 	// reGluedResolution splits a resolution glued to an SxxEyy episode
 	// ("E1231080p": episode 123; "E10561080p": episode 1056).
 	reGluedResolution = regexp.MustCompile(`^(\d{1,4}?)(?:240|360|480|540|576|720|1080|1440|2160|4320)[pi](?:[^\pL\pN]|$)`)
@@ -861,7 +867,7 @@ func findEpisode(lower string) (episodeToken, bool) {
 // findShorthandEpisode locates an XxYY code, then an air date: markers a
 // marker led by an episode word may precede (parseName).
 func findShorthandEpisode(lower string) (episodeToken, bool) {
-	if m := reSeasonX.FindStringSubmatchIndex(lower); m != nil {
+	if m := firstSeasonX(lower); m != nil {
 		token := episodeToken{start: m[0], end: m[1], sequence: numericText(lower[m[2]:m[3]]), index: atoi(lower[m[4]:m[5]])}
 		last, end := episodeChain(lower, token.end, reSeasonXChainLink, token.sequence)
 		token.end = end
@@ -869,6 +875,17 @@ func findShorthandEpisode(lower string) (episodeToken, bool) {
 		return token, true
 	}
 	return findAirDate(lower)
+}
+
+// firstSeasonX returns the first XxYY match that is no audio channel layout
+// count ("AC3 5.1x2+2.0x3" reads as no season code).
+func firstSeasonX(lower string) []int {
+	for _, m := range reSeasonX.FindAllStringSubmatchIndex(lower, -1) {
+		if !reAudioLayoutBefore.MatchString(lower[:m[0]]) {
+			return m
+		}
+	}
+	return nil
 }
 
 // packedEpisode returns the episode number digits name after an episode
