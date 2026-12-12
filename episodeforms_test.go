@@ -130,7 +130,7 @@ func TestEpisodeFormsReadWithContext(t *testing.T) {
 		{"anime-unpadded-four-digits-in-show-folder", "/tv/One Piece/One Piece - 1071.mkv",
 			sdk.ParsedMedia{Title: "One Piece", Class: "episode", Index: 1071, AbsoluteOrdinal: 1071}},
 		{"anime-unpadded-with-group-under-anime", "/anime/Kingdom/[Erai-raws] Kingdom 3rd Season - 02 [1080p].mkv",
-			sdk.ParsedMedia{Title: "Kingdom 3rd Season", Class: "episode", Index: 2, AbsoluteOrdinal: 2}},
+			sdk.ParsedMedia{Title: "Kingdom", Class: "episode", Sequence: "3", Index: 2}},
 		{"anime-group-dashed-four-digits", "/Downloads/[SubsPlease] Show - 0001 [1080p].mkv",
 			sdk.ParsedMedia{Title: "Show", Class: "episode", Index: 1, AbsoluteOrdinal: 1}},
 		{"anime-unpadded-with-revision", "/Downloads/[SubsPlease] Frieren - 12v2 (1080p) [ABCD1234].mkv",

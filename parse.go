@@ -109,6 +109,10 @@ var (
 	// opened the release noise. Read only with episode context
 	// (episodeContext). Groups: the separator and digits of the four-digit
 	// form, the digits of the dashed form.
+	// A cour or season marker ending an anime series name ("Kingdom 3rd Season",
+	// "Show Season 2", "Show S2", "Show Part 2"): the season number is one of
+	// the groups.
+	reSeasonSuffix    = regexp.MustCompile(`[ ._]+(?:(\d{1,2})(?:st|nd|rd|th)[ ._]+season|season[ ._]+(\d{1,2})|s(\d{1,2})|part[ ._]+(\d{1,2}))$`)
 	reAbsoluteEpisode = regexp.MustCompile(`(?:([ ._-])(0\d{3})|[ ._]-[ ._](\d{2,4})(?:v\d{1,2})?)(?:[ ._\-\[(]*$|[ ._]-[ ._])`)
 	// A CRC32 checksum bracket an anime release carries ("[ABCD1234]"):
 	// release noise, never title text, and a sign the file is an episode.
@@ -1265,7 +1269,9 @@ func absoluteEpisode(path, name, lower string) (episodeToken, bool) {
 		cut = checksum[0]
 	}
 	token, ok := findAbsoluteEpisode(path, name[:cut], lower[:cut], lower)
-	token.absolute = token.index
+	if token.sequence == "" {
+		token.absolute = token.index
+	}
 	return token, ok
 }
 
@@ -1325,7 +1331,20 @@ func findAbsoluteEpisode(path, title, lowerTitle, lower string) (episodeToken, b
 	if index == 0 {
 		return episodeToken{}, false
 	}
-	return episodeToken{start: m[0], end: m[1], index: index, seriesYear: seriesYear}, true
+	token := episodeToken{start: m[0], end: m[1], index: index, seriesYear: seriesYear}
+	// "Kingdom 3rd Season - 02" is season 3, episode 2: the season marker leaves
+	// the series name and the number is relative to that season.
+	if form == formDashed && !seriesYear {
+		if sm := reSeasonSuffix.FindStringSubmatchIndex(lowerTitle[:m[0]]); sm != nil && cleanTitle(title[:sm[0]]) != "" {
+			for g := 1; g <= 4; g++ {
+				if sm[2*g] >= 0 {
+					token.sequence = strconv.Itoa(atoi(lowerTitle[sm[2*g]:sm[2*g+1]]))
+				}
+			}
+			token.start = sm[0]
+		}
+	}
+	return token, true
 }
 
 // endsInBareYear reports whether series, the text before an absolute number,
