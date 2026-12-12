@@ -387,3 +387,37 @@ func TestContainmentPlusYearStaysBelowAutoApply(t *testing.T) {
 		t.Errorf("Score(%+v vs This Is Us 2016) = %.4f, want below 0.75", parsed, got)
 	}
 }
+
+// TestOriginCountriesAndSeasonCount (CORE-4053): a candidate's origin
+// countries settle the national version a country-qualified file names, and a
+// season count rules out a show too short to hold the file's season.
+func TestOriginCountriesAndSeasonCount(t *testing.T) {
+	scorer := filmtv.NewScorer()
+	parsed := sdk.ParsedMedia{Title: "The Office US", Class: "episode", Sequence: "7", Index: 1}
+	cases := []struct {
+		name string
+		cand sdk.Candidate
+		auto bool
+	}{
+		{"US origin applies", sdk.Candidate{Title: "The Office", OriginCountries: []string{"US"}, SeasonCount: 9}, true},
+		{"lower-case code applies", sdk.Candidate{Title: "The Office", OriginCountries: []string{"us"}}, true},
+		{"GB origin does not", sdk.Candidate{Title: "The Office", OriginCountries: []string{"GB"}, SeasonCount: 2}, false},
+		{"no origin stays folded", sdk.Candidate{Title: "The Office"}, false},
+		{"season past count does not", sdk.Candidate{Title: "The Office", OriginCountries: []string{"US"}, SeasonCount: 2}, false},
+	}
+	for _, tc := range cases {
+		got := scorer.Score(tc.cand, parsed)
+		if (got >= filmtv.AutoApplyThreshold) != tc.auto {
+			t.Errorf("%s: Score = %.4f, auto-apply want %v", tc.name, got, tc.auto)
+		}
+	}
+	uk := sdk.ParsedMedia{Title: "The Traitors UK", Class: "episode", Sequence: "1", Index: 1}
+	if got := scorer.Score(sdk.Candidate{Title: "The Traitors", OriginCountries: []string{"GB"}}, uk); got < filmtv.AutoApplyThreshold {
+		t.Errorf("UK file vs GB origin = %.4f, want auto-apply", got)
+	}
+	// With a year the wrong country still loses to the right one.
+	withYear := sdk.ParsedMedia{Title: "The Office US", Year: 2005, Class: "episode", Sequence: "1", Index: 1}
+	if got := scorer.Score(sdk.Candidate{Title: "The Office", Year: 2005, OriginCountries: []string{"GB"}}, withYear); got >= filmtv.AutoApplyThreshold {
+		t.Errorf("US file vs GB origin with year = %.4f, want below the bar", got)
+	}
+}

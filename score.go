@@ -49,12 +49,23 @@ const showLevelPenalty = 0.01
 
 // regionFoldScore is the title similarity of a series title that differs from
 // the candidate's only by a country qualifier on one side ("The Traitors UK"
-// vs "The Traitors"). It is not a unique match: a candidate carries no origin
-// country, so it cannot tell the national versions sharing the base title
-// apart ("The Office" UK and US), and without a year it stays below
-// AutoApplyThreshold. A candidate whose own title carries the same qualifier
+// vs "The Traitors"). It is not a unique match: unless the candidate carries
+// origin countries (CORE-4053), it cannot tell the national versions sharing
+// the base title apart ("The Office" UK and US), and without a year it stays
+// below AutoApplyThreshold. A candidate whose own title carries the same qualifier
 // scores 1.0 and outranks it.
 const regionFoldScore = 0.9
+
+// originMismatchScore is the title similarity of a series whose filename names
+// a country the candidate's origin countries do not include ("The Office US"
+// against the UK series). It sits well under regionFoldScore so the wrong
+// national version never auto-applies even with a corroborating year.
+const originMismatchScore = 0.5
+
+// seasonCountMismatchPenalty is subtracted when the file's season is past the
+// candidate's season count: the candidate cannot hold that episode, so it is
+// another show with the same title. Sized like episodeMismatchPenalty.
+const seasonCountMismatchPenalty = 0.4
 
 // episodeMismatchPenalty is subtracted when the parse and candidate both carry
 // season/episode ordinals and they disagree — a strong wrong-episode signal
@@ -123,13 +134,13 @@ func (s *Scorer) WithAbsoluteOrder(episodes []EpisodeRef) *Scorer {
 // Candidate.Year/Season/Episode are 0 when the candidate carried none, matching
 // the sdk convention.
 func (s Scorer) Score(candidate sdk.Candidate, parsed sdk.ParsedMedia) float64 {
-	title, unique := titleScore(parsed, candidate.Title)
+	title, unique := titleScore(parsed, candidate.Title, candidate.OriginCountries)
 	if title == 0 {
 		return 0
 	}
 	base := baseScore(title, unique, parsed, candidate)
 	parsed = s.placeAbsolute(parsed)
-	penalized := base - episodePenalty(parsed, candidate)
+	penalized := base - episodePenalty(parsed, candidate) - seasonCountPenalty(parsed, candidate)
 	return clampUnit(penalized)
 }
 
@@ -211,6 +222,27 @@ func episodePenalty(parsed sdk.ParsedMedia, candidate sdk.Candidate) float64 {
 	return episodeMismatchPenalty
 }
 
+// seasonCountPenalty returns seasonCountMismatchPenalty when the candidate
+// reports a season count and the parsed season lies beyond it, else 0. A
+// candidate with no count (0) never penalizes, and Season 0 never exceeds one.
+func seasonCountPenalty(parsed sdk.ParsedMedia, candidate sdk.Candidate) float64 {
+	season, ok := sequenceOrdinal(parsed.Sequence)
+	if !ok || candidate.SeasonCount <= 0 || season <= candidate.SeasonCount {
+		return 0
+	}
+	return seasonCountMismatchPenalty
+}
+
+// originHasRegion reports whether origin (ISO 3166-1 alpha-2 codes) includes
+// the country a regionAliases spelling stands for; "uk" is ISO "GB".
+func originHasRegion(origin []string, region string) bool {
+	code := strings.ToUpper(region)
+	if code == "UK" {
+		code = "GB"
+	}
+	return slices.ContainsFunc(origin, func(c string) bool { return strings.EqualFold(strings.TrimSpace(c), code) })
+}
+
 // coversEpisode reports whether episode falls in the parsed episode range:
 // Index alone, or Index through IndexEnd for a multi-episode file
 // ("S01E03E04" covers episodes 3 and 4), so each episode the file holds
@@ -251,7 +283,7 @@ func clampUnit(v float64) float64 {
 // 0.85, else
 // Jaccard token overlap. Either title blank yields 0. unique reports a match
 // that needs no year to auto-apply.
-func titleScore(parsed sdk.ParsedMedia, candTitle string) (score float64, unique bool) {
+func titleScore(parsed sdk.ParsedMedia, candTitle string, origin []string) (score float64, unique bool) {
 	a := normalizeTitle(parsed.Title)
 	b := normalizeTitle(candTitle)
 	if a == "" || b == "" {
@@ -267,6 +299,14 @@ func titleScore(parsed sdk.ParsedMedia, candTitle string) (score float64, unique
 			switch {
 			case aRegion == bRegion:
 				return 1, true
+			case aRegion != "" && bRegion == "" && len(origin) > 0:
+				// The filename names a country and the candidate carries its
+				// origin (CORE-4053): agreement is the same show, disagreement
+				// is the other country's version.
+				if originHasRegion(origin, aRegion) {
+					return 1, true
+				}
+				return originMismatchScore, false
 			case aRegion == "" || bRegion == "":
 				return regionFoldScore, false
 			}
