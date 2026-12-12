@@ -11,7 +11,7 @@ TVDB, and gives the Library a home screen with continue watching, next up, new a
 grids for movies and episodes. It can also import your watch history from Plex, Emby, Jellyfin,
 Trakt, or an NFO-tagged library.
 
-It is free and open source under [AGPL-3.0](LICENSE). Like the rest of Beamfall, it needs no
+It is free and open source under [AGPL-3.0-only](LICENSE). Like the rest of Beamfall, it needs no
 account and has no telemetry.
 
 ## Features
