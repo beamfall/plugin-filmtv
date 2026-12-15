@@ -1002,3 +1002,9 @@ func TestBundleCalendarDeclaration(t *testing.T) {
 		t.Fatalf("unexpected Calendar.Projection: %+v", cal.Projection)
 	}
 }
+
+func TestBundleSupportsPreviewClips(t *testing.T) {
+	if !filmtv.Bundle().SupportsPreviewClips {
+		t.Fatal("Bundle().SupportsPreviewClips = false, want true")
+	}
+}

@@ -110,8 +110,9 @@ func Bundle() sdk.Bundle {
 		// Per-item display labels key off the typed Media field
 		// `class: movie | episode`; MediaLabel stays the class-neutral
 		// fallback for unmapped class values.
-		MediaLabel:   sdk.LocaleString{"en": "Video", "fr": "Vidéo"},
-		MediaClasses: []string{"video"},
+		MediaLabel:           sdk.LocaleString{"en": "Video", "fr": "Vidéo"},
+		MediaClasses:         []string{"video"},
+		SupportsPreviewClips: true,
 		// Library accent (a theme token): a warm cinema amber,
 		// distinct from the beam brand accent. Clients derive the
 		// artwork-fallback tint and filter selection state from it.
