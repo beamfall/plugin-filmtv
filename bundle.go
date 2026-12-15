@@ -88,6 +88,24 @@ func Bundle() sdk.Bundle {
 		SDKFloor:    "0.7.1",
 		SDKCeiling:  "0.7.1",
 		PlayerSpecs: playerSpecs(),
+		Calendar: &sdk.CalendarSpec{
+			Enabled:          true,
+			DateFields:       []string{"air-date", "release-date"},
+			EntityDateFields: []string{"air-date", "first-air-date", "release-date"},
+			DefaultSelected:  true,
+			GroupByContainer: true,
+			ArtworkSlot:      "poster",
+			CardStyle:        "episode",
+			Label:            sdk.L("Airings & Releases"),
+			Projection: &sdk.CalendarProjectionSpec{
+				StatusField:    "status",
+				ActiveStatuses: []string{"Returning Series", "In Production"},
+				DateField:      "air-date",
+				LookbackDays:   28,
+				MaxFuture:      4,
+				ExpectedLabel:  sdk.L("Expected"),
+			},
+		},
 		DisplayName: sdk.LocaleString{"en": "Film & TV", "fr": "Films et séries"},
 		// Per-item display labels key off the typed Media field
 		// `class: movie | episode`; MediaLabel stays the class-neutral

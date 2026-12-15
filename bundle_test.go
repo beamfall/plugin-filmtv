@@ -989,3 +989,16 @@ func TestTMDBMovieLogoSlot(t *testing.T) {
 		vector("title with no images response leaves the slot empty", nil, base),
 	})
 }
+
+func TestBundleCalendarDeclaration(t *testing.T) {
+	cal := filmtv.Bundle().Calendar
+	if cal == nil || !cal.Enabled {
+		t.Fatalf("Bundle().Calendar = %+v, want enabled", cal)
+	}
+	if !cal.DefaultSelected || !cal.GroupByContainer || cal.ArtworkSlot != "poster" || cal.CardStyle != "episode" {
+		t.Fatalf("unexpected Calendar presentation fields: %+v", cal)
+	}
+	if cal.Projection == nil || cal.Projection.DateField != "air-date" || cal.Projection.StatusField != "status" {
+		t.Fatalf("unexpected Calendar.Projection: %+v", cal.Projection)
+	}
+}
