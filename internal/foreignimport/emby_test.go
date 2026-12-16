@@ -107,7 +107,7 @@ func TestReadEmbyByUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A favourite and a stored rating import nothing; series state is skipped.
+	// Favourites are disabled here. A stored rating and series state are skipped.
 	want := map[string][]UserItem{
 		"owner#1":  {embyArrivalWatched, embyPilotResume},
 		"second#2": {embyHeatResume},
@@ -144,6 +144,55 @@ func TestReadEmbyByUser(t *testing.T) {
 			t.Errorf("rows = %#v\nwant %#v", rows, want)
 		}
 	})
+}
+
+// CORE-2895: the same favourite has no watch state for the owner and a
+// resume point for the second user. Only the latter should merge into a row.
+func TestReadEmbyFavoritesByUser(t *testing.T) {
+	path := emby410Fixture(t)
+	favorite := UserItem{WatchRow: WatchRow{Path: embyHeatResume.Path}, Favorite: true}
+	resume := embyHeatResume
+	resume.Favorite = true
+	for _, test := range []struct {
+		name  string
+		watch bool
+		want  map[string][]UserItem
+	}{
+		{"favorites only", false, map[string][]UserItem{
+			"owner#1": {favorite}, "second#2": {favorite}, "empty#3": nil, "#4": nil,
+		}},
+		{"with watch state", true, map[string][]UserItem{
+			"owner#1":  {embyArrivalWatched, embyPilotResume, favorite},
+			"second#2": {resume}, "empty#3": nil, "#4": nil, "#9": {embySecondWatched},
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			users, members, err := ReadEmbyByUser(t.Context(), path, ReadOptions{Favorites: true, WatchState: test.watch})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(users, test.want) || len(members) != 0 {
+				t.Errorf("users = %#v, members = %#v, want users %#v and no members", users, members, test.want)
+			}
+		})
+	}
+}
+
+func TestReadEmbyMissingFavoriteColumn(t *testing.T) {
+	path := emby410Fixture(t)
+	users, _, err := ReadEmbyByUser(t.Context(), path, ReadOptions{Favorites: true})
+	if err != nil || len(users["owner#1"]) != 1 || !users["owner#1"][0].Favorite {
+		t.Fatalf("invalid favourites fixture: users = %#v, err = %v", users, err)
+	}
+	execFixture(t, path, `ALTER TABLE UserDatas DROP COLUMN isFavorite`)
+	if _, _, err := ReadEmbyByUser(t.Context(), path, ReadOptions{Favorites: true}); err == nil ||
+		!strings.Contains(err.Error(), "missing column UserDatas.isFavorite") {
+		t.Fatalf("expected missing favourite column, got %v", err)
+	}
+	users, _, err = ReadEmbyByUser(t.Context(), path, ReadOptions{WatchState: true})
+	if err != nil || !reflect.DeepEqual(users["second#2"], []UserItem{embyHeatResume}) {
+		t.Fatalf("watch-only import: users = %#v, err = %v", users, err)
+	}
 }
 
 func TestReadEmbyByUserWithoutUserNames(t *testing.T) {
