@@ -22,7 +22,11 @@ Use normal repo-local CLI and shell tools.
 ## Build and test
 
 - `go test ./...` — unit tests plus the plugin SDK conformance runners (`sdktest`).
-- `script/gate.sh` — full local gate: test-depth contracts, per-package coverage, govulncheck (pinned `tools/` module), gofmt, vet, golangci-lint, race, bounded parser fuzz. Requires `golangci-lint` and `python3` on `PATH`.
+- `script/gate.sh` — default local gate includes test-depth contracts, per-package coverage, govulncheck (pinned `tools/` module), gofmt, vet, golangci-lint.
+  Requires `golangci-lint` and `python3` on `PATH`.
+- Run `script/gate.sh race` separately. For bounded parser fuzzing, run
+  `FUZZ_PACKAGE=. FUZZ_TARGET=FuzzParseFilename script/gate.sh fuzz`. See the matrix in
+  `.github/workflows/conformance.yml` for other package and target pairs.
 - `.github/workflows/conformance.yml` runs the same checks in CI against the pinned plugin SDK, plus
   a race job and a bounded fuzz job. Keep the local gate and the workflow in step.
 - Per-package coverage floors live in `testing/coverage-floor.json`; raise them with new tests, do
@@ -42,7 +46,7 @@ Use normal repo-local CLI and shell tools.
 
 ## Corvint context
 
-Before editing, read `corvint context "<task>"` or `corvint impact <path>...`; before choosing tests,
+Before editing, read `corvint context --path <path>` or `corvint impact <path>...`; before choosing tests,
 run `corvint affected --base <origin/main sha>`. **Verify:** `script/gate.sh`.
 
 ## Contributing and license
