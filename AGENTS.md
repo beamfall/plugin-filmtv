@@ -24,7 +24,9 @@ Use normal repo-local CLI and shell tools.
 - `go test ./...` — unit tests plus the plugin SDK conformance runners (`sdktest`).
 - `script/gate.sh` — default local gate includes test-depth contracts, per-package coverage, govulncheck (pinned `tools/` module), gofmt, vet, golangci-lint.
   Requires `golangci-lint` and `python3` on `PATH`.
-- Run `script/gate.sh race` and `script/gate.sh fuzz` (bounded parser fuzzing) separately.
+- Run `script/gate.sh race` separately. For bounded parser fuzzing, run
+  `FUZZ_PACKAGE=. FUZZ_TARGET=FuzzParseFilename script/gate.sh fuzz`. See the matrix in
+  `.github/workflows/conformance.yml` for other package and target pairs.
 - `.github/workflows/conformance.yml` runs the same checks in CI against the pinned plugin SDK, plus
   a race job and a bounded fuzz job. Keep the local gate and the workflow in step.
 - Per-package coverage floors live in `testing/coverage-floor.json`; raise them with new tests, do
