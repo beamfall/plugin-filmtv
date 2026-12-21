@@ -9,7 +9,7 @@ func TestRecommendation(t *testing.T) {
 		episodes []string
 		want     string
 	}{
-		{"The Simpsons", nil, "standalone"}, {"Severance", nil, "unknown"}, {"American Crime Story", nil, "unknown"},
+		{"The Simpsons", nil, "standalone"}, {"The Simpsons", []string{"Final story, Part 2"}, "continuity"}, {"Severance", nil, "unknown"}, {"American Crime Story", nil, "unknown"},
 		{"Black Mirror", nil, "anthology"}, {"QI", nil, "game"}, {"Little Britain", nil, "sketch"}, {"Planet Earth III", nil, "factual"},
 		{"A new series", guests, "guests"}, {"Late", append(guests, "Season Finale"), "continuity"},
 		{"Test", []string{"Guests include A", "Guests include A", "Guests include A"}, "unknown"},

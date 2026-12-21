@@ -17,18 +17,6 @@ func Recommendation(plugin, title string, episodes []string) string {
 	if name == "" {
 		return "unknown"
 	}
-	switch name {
-	case "the simpsons", "family guy", "american dad", "looney tunes", "tom and jerry", "spongebob squarepants", "mr bean":
-		return "standalone"
-	case "black mirror", "the twilight zone", "inside no 9", "love death robots", "alfred hitchcock presents":
-		return "anthology"
-	case "saturday night live", "key and peele", "key peele", "monty python s flying circus", "little britain", "portlandia", "chappelle s show", "mr show with bob and david":
-		return "sketch"
-	case "planet earth", "planet earth ii", "planet earth iii", "blue planet ii", "the blue planet", "frozen planet", "frozen planet ii", "how it s made", "mythbusters", "dirty jobs", "diners drive ins and dives", "it s me or the dog", "its me or the dog", "dogs behaving very badly", "the reluctant traveler with eugene levy":
-		return "factual"
-	case "jeopardy", "wheel of fortune", "the price is right", "qi", "would i lie to you", "whose line is it anyway":
-		return "game"
-	}
 	// Require repeated evidence from distinct episodes. A single guest or
 	// a series premiere mentioning a contest is not sufficient.
 	seen := make(map[string]bool)
@@ -50,6 +38,18 @@ func Recommendation(plugin, title string, episodes []string) string {
 		case contains(phrase, "standalone story", "self contained story", "stand alone episode", "standalone episode"):
 			independent++
 		}
+	}
+	switch name {
+	case "the simpsons", "family guy", "american dad", "looney tunes", "tom and jerry", "spongebob squarepants", "mr bean":
+		return "standalone"
+	case "black mirror", "the twilight zone", "inside no 9", "love death robots", "alfred hitchcock presents":
+		return "anthology"
+	case "saturday night live", "key and peele", "key peele", "monty python s flying circus", "little britain", "portlandia", "chappelle s show", "mr show with bob and david":
+		return "sketch"
+	case "planet earth", "planet earth ii", "planet earth iii", "blue planet ii", "the blue planet", "frozen planet", "frozen planet ii", "how it s made", "mythbusters", "dirty jobs", "diners drive ins and dives", "it s me or the dog", "its me or the dog", "dogs behaving very badly", "the reluctant traveler with eugene levy":
+		return "factual"
+	case "jeopardy", "wheel of fortune", "the price is right", "qi", "would i lie to you", "whose line is it anyway":
+		return "game"
 	}
 	for _, rule := range []struct {
 		count  int
