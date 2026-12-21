@@ -1,1 +1,1 @@
-- [ ] Verify independent, ordered and ambiguous formats with offline examples.
+- [x] Verify independent, ordered and ambiguous formats with offline examples.
