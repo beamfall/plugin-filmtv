@@ -3,6 +3,7 @@ package filmtv_test
 import (
 	"strconv"
 	"testing"
+	"time"
 
 	sdk "github.com/beamfall/plugin-sdk"
 	"github.com/beamfall/plugin-sdk/filetemplate"
@@ -22,7 +23,8 @@ func seasonRel(showTitle, seasonNum string) map[string]filetemplate.RelationValu
 	}
 }
 
-func TestMixedDefaultEpisodeRoundTrip(t *testing.T) {
+func mixedTemplate(t *testing.T) *filetemplate.Template {
+	t.Helper()
 	var template string
 	for _, preset := range filmtv.Bundle().FileManagement.Presets {
 		if preset.Default && preset.FamilyScope == "mixed" {
@@ -33,6 +35,39 @@ func TestMixedDefaultEpisodeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return tmpl
+}
+
+func TestMixedDailyRoundTrip(t *testing.T) {
+	tmpl := mixedTemplate(t)
+	render := func(path string) string {
+		t.Helper()
+		parser := filmtv.New()
+		episode, ok := parser.Parse(path, sdk.ParseProbe{})
+		if !ok || episode.Class != "episode" || episode.Sequence != "" || episode.Index != 0 {
+			t.Fatalf("expected a dated episode: Parse(%q) = %+v", path, episode)
+		}
+		fields := make(map[string]string)
+		for _, f := range parser.ParseTypedMediaFields(path, sdk.ParseProbe{}) {
+			if f.Name == filmtv.AirDateField {
+				fields[f.Name] = f.Date.UTC().Format(time.DateOnly)
+			}
+		}
+		return tmpl.Render(filetemplate.Context{Title: episode.Title, Ext: "mkv", MediaFields: fields}).Path
+	}
+	for _, date := range []string{"2024-03-18", "2024-03-19"} {
+		path := render("Synthetic Daily " + date + ".mkv")
+		if want := "Synthetic Daily - " + date + ".mkv"; path != want {
+			t.Fatalf("rendered %q, want %q", path, want)
+		}
+		if again := render(path); again != path {
+			t.Fatalf("second render = %q, want %q", again, path)
+		}
+	}
+}
+
+func TestMixedDefaultEpisodeRoundTrip(t *testing.T) {
+	tmpl := mixedTemplate(t)
 	parser := filmtv.New()
 	for i, token := range []string{"S02E03", "S02E04"} {
 		source := "Breaking.Bad." + token + ".mkv"

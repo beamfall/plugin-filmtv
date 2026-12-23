@@ -14,7 +14,7 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				DisplayName: sdk.LocaleString{"en": "Mixed Standard", "fr": "Mixte (standard)"},
 				FamilyScope: "mixed",
 				MediaClass:  "video",
-				Template:    "[{rel.season-episode.season-of.title}/][Season {rel.season-episode.number|pad:2}/]{title}[ ({year})][ - S{rel.season-episode.number|pad:2}E{partOrdinal|pad:2}][ - {versionLabel}].{ext}",
+				Template:    "[{rel.season-episode.season-of.title}/][Season {rel.season-episode.number|pad:2}/]{title}[ ({year})][ - S{rel.season-episode.number|pad:2}E{partOrdinal|pad:2}][ - {media.air-date|iso}][ - {versionLabel}].{ext}",
 				Default:     true,
 			},
 			{
