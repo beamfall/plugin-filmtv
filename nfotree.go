@@ -101,22 +101,15 @@ func walkNFOTreeContext(ctx context.Context, dir string) ([]mediaimport.NFOItem,
 	return items, nil
 }
 
-// nfoSidecarFor returns the nearest NFO describing mediaPath. A per-file
-// sidecar wins, then the film-level folder NFO (unless mediaPath is an extra),
-// then the nearest tvshow.nfo in the media folder or an ancestor show folder.
-func nfoSidecarFor(mediaPath string) (string, bool) {
-	sidecars := nfoSidecarsFor(mediaPath)
-	if len(sidecars) == 0 {
-		return "", false
-	}
-	return sidecars[0], true
-}
-
 // nfoSidecarsFor returns all existing NFO sidecars describing mediaPath in
 // priority order: per-file <base>.nfo, folder film NFO (skipped for extras),
-// and ancestor tvshow.nfo files.
+// then local show metadata. ParseContext supplies no library root, so never
+// walk arbitrary ancestors: only a season folder implies a parent show.
 func nfoSidecarsFor(mediaPath string) []string {
 	dir := filepath.Dir(mediaPath)
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return nil
+	}
 	base := strings.TrimSuffix(filepath.Base(mediaPath), filepath.Ext(mediaPath))
 	candidates := []string{
 		filepath.Join(dir, base+".nfo"),
@@ -124,16 +117,19 @@ func nfoSidecarsFor(mediaPath string) []string {
 	if !isExtraStem(base) {
 		candidates = append(candidates, filepath.Join(dir, "mo"+"vie.nfo"))
 	}
-	for current := dir; ; current = filepath.Dir(current) {
-		candidates = append(candidates, filepath.Join(current, "tvshow.nfo"))
-		parent := filepath.Dir(current)
-		if parent == current {
-			break
+	candidates = append(candidates, filepath.Join(dir, "tvshow.nfo"))
+	if isSeasonFolder(dir) {
+		parent := filepath.Dir(dir)
+		name := asciiLower(filepath.Base(parent))
+		if parent != filepath.Dir(parent) && name != ".." && !tvFolders[name] && !filmFolders[name] {
+			if info, err := os.Lstat(parent); err == nil && info.IsDir() {
+				candidates = append(candidates, filepath.Join(parent, "tvshow.nfo"))
+			}
 		}
 	}
 	var found []string
 	for _, candidate := range candidates {
-		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+		if info, err := sidecarStat(candidate); err == nil && info.Mode().IsRegular() {
 			found = append(found, candidate)
 		}
 	}
@@ -143,11 +139,14 @@ func nfoSidecarsFor(mediaPath string) []string {
 // parseNFOFile opens and parses one NFO file through mediaimport.ParseNFO. A
 // read or parse failure returns ok=false, making malformed NFO evidence absent.
 func parseNFOFile(path string) (mediaimport.ParseHint, bool) {
-	f, err := os.Open(path)
+	f, err := os.OpenInRoot(filepath.Dir(path), filepath.Base(path))
 	if err != nil {
 		return mediaimport.ParseHint{}, false
 	}
 	defer func() { _ = f.Close() }()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return mediaimport.ParseHint{}, false
+	}
 	input := &io.LimitedReader{R: f, N: maxNFOFileBytes + 1}
 	hint, err := mediaimport.ParseNFO(input)
 	if err != nil || input.N == 0 {

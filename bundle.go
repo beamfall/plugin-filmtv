@@ -79,30 +79,32 @@ const tmdbMovieUSCertification = "release_dates.results[iso_3166_1=US].release_d
 // tmdbMovieUSPolicyCertification whitelists US MPAA movie certifications for
 // the policy ceiling field, keeping non-scale labels (e.g. NR, Unrated) out
 // of media.certification while preserving them in media.certification-display.
-const tmdbMovieUSPolicyCertification = "release_dates.results[iso_3166_1=US].release_dates[type=3,certification=G].certification" +
-	"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=PG].certification" +
-	"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=PG-13].certification" +
+// Within each release priority, the first matching alternative must be the
+// strictest rating. Keep this order independent of the provider's row order.
+const tmdbMovieUSPolicyCertification = "release_dates.results[iso_3166_1=US].release_dates[type=3,certification=NC-17].certification" +
 	"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=R].certification" +
-	"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=NC-17].certification" +
-	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=G].certification" +
-	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=PG].certification" +
-	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=PG-13].certification" +
-	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=R].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=PG-13].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=PG].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=G].certification" +
 	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=NC-17].certification" +
-	"||release_dates.results[iso_3166_1=US].release_dates[certification=G].certification" +
-	"||release_dates.results[iso_3166_1=US].release_dates[certification=PG].certification" +
-	"||release_dates.results[iso_3166_1=US].release_dates[certification=PG-13].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=R].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=PG-13].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=PG].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=G].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[certification=NC-17].certification" +
 	"||release_dates.results[iso_3166_1=US].release_dates[certification=R].certification" +
-	"||release_dates.results[iso_3166_1=US].release_dates[certification=NC-17].certification"
+	"||release_dates.results[iso_3166_1=US].release_dates[certification=PG-13].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[certification=PG].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[certification=G].certification"
 
 // tmdbTVUSPolicyCertification whitelists US TV parental guidelines for the
-// policy ceiling field.
-const tmdbTVUSPolicyCertification = "content_ratings.results[iso_3166_1=US,rating=TV-Y].rating" +
-	"||content_ratings.results[iso_3166_1=US,rating=TV-G].rating" +
-	"||content_ratings.results[iso_3166_1=US,rating=TV-Y7].rating" +
-	"||content_ratings.results[iso_3166_1=US,rating=TV-PG].rating" +
+// policy ceiling field, strictest first.
+const tmdbTVUSPolicyCertification = "content_ratings.results[iso_3166_1=US,rating=TV-MA].rating" +
 	"||content_ratings.results[iso_3166_1=US,rating=TV-14].rating" +
-	"||content_ratings.results[iso_3166_1=US,rating=TV-MA].rating"
+	"||content_ratings.results[iso_3166_1=US,rating=TV-PG].rating" +
+	"||content_ratings.results[iso_3166_1=US,rating=TV-Y7].rating" +
+	"||content_ratings.results[iso_3166_1=US,rating=TV-G].rating" +
+	"||content_ratings.results[iso_3166_1=US,rating=TV-Y].rating"
 
 // certificationScale is the US movie + TV rating scale Profile ceilings compare
 // against, low to high.
@@ -1493,7 +1495,7 @@ func anilistSearchQuery(formats string) string {
 
 // anilistLookupQuery fetches one AniList entry; the response's data object is
 // the lookup document, so every lookup path starts at Media.
-const anilistLookupQuery = `query { Media(id: {id}, type: ANIME) { id title { romaji native } ` +
+const anilistLookupQuery = `query { Media(id: {id}, type: ANIME, isAdult: false) { id title { romaji native } ` +
 	`startDate { year } coverImage { extraLarge } bannerImage popularity genres ` +
 	`studios(isMain: true) { nodes { name } } } }`
 

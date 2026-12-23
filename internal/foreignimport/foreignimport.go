@@ -86,7 +86,7 @@ func escapeSQLiteURIPath(path string) string {
 // one row per file path — each matches independently in Beamfall's chain
 // (Plex stores view state in metadata_item_settings/view_offset).
 //
-// This compatibility reader returns watch rows without grouping by account.
+// The compatibility reader keeps the latest playback per path across accounts.
 func ReadPlex(path string) ([]WatchRow, error) {
 	return ReadPlexContext(context.Background(), path)
 }
@@ -112,19 +112,27 @@ func StreamPlexWatchRows(ctx context.Context, path string, visit func(WatchRow) 
 	}
 	defer func() { _ = db.Close() }()
 
+	// Preserve the whole winning row (a resume must not inherit another
+	// account's completion). Older schemas have no account_id. Break ties
+	// on every other emitted value for deterministic checkpoints.
 	rows, err := db.QueryContext(ctx, `
-		SELECT mp.file,
-		       COALESCE(mis.view_offset, 0),
-		       COALESCE(mis.view_count, 0),
-		       COALESCE(mis.last_viewed_at, 0),
-		       COALESCE(mi.duration, 0)
+		WITH ranked AS (
+		SELECT mp.file, COALESCE(mis.view_offset, 0) AS position,
+		       COALESCE(mis.view_count, 0) AS plays,
+		       COALESCE(mis.last_viewed_at, 0) AS viewed,
+		       COALESCE(mi.duration, 0) AS duration,
+		       ROW_NUMBER() OVER (PARTITION BY mp.file COLLATE BINARY
+		           ORDER BY COALESCE(mis.last_viewed_at, 0) DESC, COALESCE(mis.view_offset, 0) DESC,
+		                    COALESCE(mis.view_count, 0) DESC, COALESCE(mi.duration, 0) DESC) AS priority
 		FROM media_parts mp
 		JOIN media_items mi ON mi.id = mp.media_item_id
 		JOIN metadata_items md ON md.id = mi.metadata_item_id
-		LEFT JOIN metadata_item_settings mis ON mis.guid = md.guid
+		JOIN metadata_item_settings mis ON mis.guid = md.guid
 		WHERE mp.file IS NOT NULL AND mp.file <> ''
 		  AND (COALESCE(mis.view_offset, 0) > 0 OR COALESCE(mis.view_count, 0) > 0)
-		ORDER BY mp.file COLLATE BINARY, COALESCE(mis.last_viewed_at, 0), COALESCE(mis.view_offset, 0), COALESCE(mis.view_count, 0), COALESCE(mi.duration, 0)`)
+		)
+		SELECT file, position, plays, viewed, duration FROM ranked
+		WHERE priority = 1 ORDER BY file COLLATE BINARY`)
 	if err != nil {
 		return fmt.Errorf("query plex watch-state: %w", err)
 	}
@@ -217,7 +225,7 @@ func readUserItems(ctx context.Context, db *sql.DB, options ReadOptions) (map[st
 	}
 	rows, err := db.QueryContext(ctx, `
 		WITH account_files AS (
-			SELECT mis.account_id, mp.file,
+			SELECT DISTINCT mis.account_id, mp.file COLLATE BINARY AS file,
 			       CASE WHEN ?1 THEN mis.view_offset END AS view_offset,
 			       CASE WHEN ?1 THEN mis.view_count END AS view_count,
 			       CASE WHEN ?1 THEN mis.last_viewed_at END AS last_viewed_at,

@@ -172,6 +172,37 @@ func TestWalkNFOTreeReturnsRootOpenFailure(t *testing.T) {
 	}
 }
 
+func TestSidecarContainment(t *testing.T) {
+	root := t.TempDir()
+	show := filepath.Join(root, "Show")
+	season := filepath.Join(show, "Season 01")
+	media := filepath.Join(season, "Show.S01E01.mkv")
+	writeNFO(t, media, "")
+	outside := filepath.Join(root, "tvshow.nfo")
+	writeNFO(t, outside, `<tvshow><tmdbid>7</tmdbid></tvshow>`)
+	if ids, _ := providerIDHints(media); len(ids) != 0 {
+		t.Fatalf("inherited unrelated ancestor: %v", ids)
+	}
+	if err := os.Symlink(outside, filepath.Join(show, "tvshow.nfo")); err != nil {
+		t.Skip(err)
+	}
+	if err := os.Symlink("../../tvshow.nfo", filepath.Join(season, "Show.S01E01.nfo")); err != nil {
+		t.Fatal(err)
+	}
+	if ids, _ := providerIDHints(media); len(ids) != 0 {
+		t.Fatalf("followed escaping sidecar link: %v", ids)
+	}
+	if got := LocalNFOHydration(media); !got.Unreadable {
+		t.Errorf("escaping sidecar hydration = %+v", got)
+	}
+	if _, err := NFOSignature(media); err == nil {
+		t.Error("escaping sidecar supplied a signature")
+	}
+	if _, err := nfoWatchState(media); err == nil {
+		t.Error("escaping sidecar supplied watch state")
+	}
+}
+
 func TestNFOProviderIDsCollectUpwardAndSkipMovieNFOOnExtras(t *testing.T) {
 	root := t.TempDir()
 	showDir := filepath.Join(root, "Show")

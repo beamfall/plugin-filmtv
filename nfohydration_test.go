@@ -510,9 +510,9 @@ func TestNFOLookupErrorIsUnreadable(t *testing.T) {
 	root := t.TempDir()
 	media := filepath.Join(root, "Film", "Film.mkv")
 	writeNFO(t, media, "")
-	hidden := filepath.Join(root, "hidden")
+	hidden := filepath.Join(root, "Film", "hidden")
 	writeNFO(t, filepath.Join(hidden, "real.nfo"), "<"+nfoFilmRoot+"><title>Real</title><playcount>1</playcount></"+nfoFilmRoot+">")
-	if err := os.Symlink(filepath.Join(hidden, "real.nfo"), filepath.Join(root, "Film", "Film.nfo")); err != nil {
+	if err := os.Symlink(filepath.Join("hidden", "real.nfo"), filepath.Join(root, "Film", "Film.nfo")); err != nil {
 		t.Fatal(err)
 	}
 	if got := LocalNFOHydration(media); !got.Found || got.Title != "Real" {
@@ -751,7 +751,7 @@ func TestSymlinkToTooLongTargetIsUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeNFO(t, filepath.Join(root, nfoFilmRoot+".nfo"), "<"+nfoFilmRoot+"><title>Folder</title></"+nfoFilmRoot+">")
-	if err := os.Symlink(filepath.Join(root, strings.Repeat("t", 300)), filepath.Join(root, "Film.nfo")); err != nil {
+	if err := os.Symlink(strings.Repeat("t", 300), filepath.Join(root, "Film.nfo")); err != nil {
 		t.Skipf("no symlinks: %v", err)
 	}
 	if got, err := mediaNFOPath(media); !errors.Is(err, errNFOUnreachable) {

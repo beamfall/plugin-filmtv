@@ -162,6 +162,11 @@ func (s multiUserSource) ItemsBySourceUser(ctx context.Context) (map[string][]sd
 	}
 	slices.Sort(accountKeys)
 	byUser := make(map[string][]sdk.ForeignItem, len(accounts))
+	if len(accounts) == 0 && len(collectionItems) > 0 {
+		// Use the existing unnamed source-user key when there is no account
+		// to carry the library-wide memberships.
+		byUser["#"] = collectionItems
+	}
 	for idx, account := range accountKeys {
 		rows := accounts[account]
 		if err := ctx.Err(); err != nil {

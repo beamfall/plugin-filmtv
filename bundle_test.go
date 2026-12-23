@@ -675,27 +675,17 @@ func TestTMDBRatingMappings(t *testing.T) {
 	const usMovieDisplay = "release_dates.results[iso_3166_1=US].release_dates[type=3].certification" +
 		"||release_dates.results[iso_3166_1=US].release_dates[type=4].certification" +
 		"||release_dates.results[iso_3166_1=US].release_dates.0.certification"
-	const usMoviePolicy = "release_dates.results[iso_3166_1=US].release_dates[type=3,certification=G].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=PG].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=PG-13].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=R].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=NC-17].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=G].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=PG].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=PG-13].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=R].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=NC-17].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[certification=G].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[certification=PG].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[certification=PG-13].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[certification=R].certification" +
-		"||release_dates.results[iso_3166_1=US].release_dates[certification=NC-17].certification"
-	const usTVPolicy = "content_ratings.results[iso_3166_1=US,rating=TV-Y].rating" +
-		"||content_ratings.results[iso_3166_1=US,rating=TV-G].rating" +
-		"||content_ratings.results[iso_3166_1=US,rating=TV-Y7].rating" +
-		"||content_ratings.results[iso_3166_1=US,rating=TV-PG].rating" +
-		"||content_ratings.results[iso_3166_1=US,rating=TV-14].rating" +
-		"||content_ratings.results[iso_3166_1=US,rating=TV-MA].rating"
+	var moviePaths, tvPaths []string
+	for _, release := range []string{"type=3,", "type=4,", ""} {
+		for _, rating := range []string{"NC-17", "R", "PG-13", "PG", "G"} {
+			moviePaths = append(moviePaths, "release_dates.results[iso_3166_1=US].release_dates["+release+"certification="+rating+"].certification")
+		}
+	}
+	for _, rating := range []string{"TV-MA", "TV-14", "TV-PG", "TV-Y7", "TV-G", "TV-Y"} {
+		tvPaths = append(tvPaths, "content_ratings.results[iso_3166_1=US,rating="+rating+"].rating")
+	}
+	usMoviePolicy := strings.Join(moviePaths, "||")
+	usTVPolicy := strings.Join(tvPaths, "||")
 	score := sdk.MediaFieldKeyPrefix + filmtv.CommunityRatingField
 	votes := sdk.MediaFieldKeyPrefix + filmtv.CommunityRatingVotesField
 	want := map[string]map[string]string{

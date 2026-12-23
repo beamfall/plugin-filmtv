@@ -138,7 +138,7 @@ func NFOSignature(mediaPath string) (string, error) {
 	if err != nil || path == "" {
 		return "", err
 	}
-	info, err := os.Stat(path)
+	info, err := sidecarStat(path)
 	if err != nil {
 		// The sidecar was found a moment ago: gone now is a change mid-lookup.
 		return "", fmt.Errorf("nfo sidecar %q: %w", path, err)
@@ -232,13 +232,28 @@ var errNFODangling = errors.New("nfo symlink target is missing")
 
 var errNFONotRegular = errors.New("nfo sidecar is not a regular file")
 
+// Preserve full-path length errors and resolve links only within the sidecar's
+// directory. Reads independently enforce the same boundary with OpenInRoot.
+func sidecarStat(path string) (os.FileInfo, error) {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return info, err
+	}
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return root.Stat(filepath.Base(path))
+}
+
 // isRegularFile reports whether path names a regular file. Only a clean
 // not-found, or a path the system refuses as too long (no file can live
 // there), is false with no error: any other failure is returned, so a sidecar
 // behind a folder that denies traversal, or a symlink whose target moved,
 // never reads as absent.
 func isRegularFile(path string) (bool, error) {
-	info, err := os.Stat(path)
+	info, err := sidecarStat(path)
 	switch {
 	case err == nil:
 		if !info.Mode().IsRegular() {
@@ -336,7 +351,7 @@ var afterNFORead = func(string) {}
 // any root element. A file with no XML element at all (a bare provider URL)
 // parses to no entries.
 func readNFOSnapshot(path string) ([]mediaimport.NFOEntry, string, error) {
-	f, err := os.Open(path)
+	f, err := os.OpenInRoot(filepath.Dir(path), filepath.Base(path))
 	if err != nil {
 		return nil, "", err
 	}
@@ -360,7 +375,7 @@ func readNFOSnapshot(path string) ([]mediaimport.NFOEntry, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	current, err := os.Stat(path)
+	current, err := sidecarStat(path)
 	if err != nil {
 		return nil, "", err
 	}
