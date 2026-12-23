@@ -172,6 +172,21 @@ func TestWalkNFOTreeReturnsRootOpenFailure(t *testing.T) {
 	}
 }
 
+func TestIdentificationFallsBackAfterNFOLimit(t *testing.T) {
+	dir := t.TempDir()
+	const stem = "Film {tmdb-123}"
+	for _, body := range []string{
+		strings.Repeat("<a>", 64) + strings.Repeat("</a>", 64),
+		strings.Repeat("<a/>", 50_000),
+	} {
+		write(t, filepath.Join(dir, stem+".nfo"), `<movie><tmdbid>7</tmdbid>`+body+`</movie>`)
+		ids, src := providerIDHints(filepath.Join(dir, stem+".mkv"))
+		if src != "filename" || ids["tmdb"] != "123" {
+			t.Errorf("over-limit sidecar: got %v from %s, want filename ID 123", ids, src)
+		}
+	}
+}
+
 func TestSidecarContainment(t *testing.T) {
 	root := t.TempDir()
 	show := filepath.Join(root, "Show")

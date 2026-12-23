@@ -103,6 +103,18 @@ const (
 	maxNFONodes = 50_000
 )
 
+// Both identification and hydration count every start element, including
+// unknown tags and subsequent roots, before accepting it.
+func checkNFOLimits(depth, nodes int) error {
+	if depth > maxNFODepth {
+		return fmt.Errorf("nfo: xml depth exceeded %d", maxNFODepth)
+	}
+	if nodes > maxNFONodes {
+		return fmt.Errorf("nfo: xml node count exceeded %d", maxNFONodes)
+	}
+	return nil
+}
+
 // nfoNode is one element of the tolerant tree. closed is false for an element
 // the input ended (or broke) inside; its own text is then dropped as possibly
 // cut, while its closed children are kept.
@@ -138,12 +150,9 @@ func readNFOTree(r io.Reader) ([]*nfoNode, error) {
 		}
 		switch t := token.(type) {
 		case xml.StartElement:
-			if len(stack) >= maxNFODepth {
-				return roots, fmt.Errorf("nfo: xml depth exceeded %d", maxNFODepth)
-			}
 			nodeCount++
-			if nodeCount > maxNFONodes {
-				return roots, fmt.Errorf("nfo: xml node count exceeded %d", maxNFONodes)
+			if err := checkNFOLimits(len(stack)+1, nodeCount); err != nil {
+				return roots, err
 			}
 			node := &nfoNode{name: strings.ToLower(t.Name.Local)}
 			for _, attr := range t.Attr {

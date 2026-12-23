@@ -424,18 +424,18 @@ func TestOriginCountriesAndSeasonCount(t *testing.T) {
 
 func TestContradictingRegionCodesBelowAutoApply(t *testing.T) {
 	scorer := filmtv.NewScorer()
-	parsed := sdk.ParsedMedia{
-		Title:    "Who Wants to Be a Millionaire US",
-		Year:     1999,
-		Class:    "episode",
-		Sequence: "1",
-		Index:    1,
-	}
-	cand := sdk.Candidate{
-		Title: "Who Wants to Be a Millionaire (UK)",
-		Year:  1999,
-	}
-	if got := scorer.Score(cand, parsed); got >= filmtv.AutoApplyThreshold {
-		t.Errorf("Score = %.4f, want < %.2f for contradicting region codes", got, filmtv.AutoApplyThreshold)
+	const title = "Who Wants to Be a Millionaire"
+	for _, file := range []string{" US", " (US)", ".USA"} {
+		parsed := sdk.ParsedMedia{Title: title + file, Year: 1999, Class: "episode", Sequence: "1", Index: 1}
+		for _, suffix := range []string{" UK", " (UK)", "-GB", " Live (UK)"} {
+			cand := sdk.Candidate{Title: title + suffix, Year: 1999, Sequence: 1, Index: 1}
+			if got := scorer.Score(cand, parsed); got >= filmtv.AutoApplyThreshold {
+				t.Errorf("Score(%q vs %q) = %.4f, want below auto-apply", parsed.Title, cand.Title, got)
+			}
+		}
+		cand := sdk.Candidate{Title: title + " USA", Year: 1999, Sequence: 1, Index: 1}
+		if got := scorer.Score(cand, parsed); got != 1 {
+			t.Errorf("Score(%q vs %q) = %.4f, want exact alias match", parsed.Title, cand.Title, got)
+		}
 	}
 }

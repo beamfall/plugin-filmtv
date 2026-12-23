@@ -5,6 +5,33 @@ import (
 	"testing"
 )
 
+func TestParseNFOIdentificationLimits(t *testing.T) {
+	const id = `<tmdbid>42</tmdbid>`
+	for _, tc := range []struct {
+		name, body string
+		over       bool
+	}{
+		{"depth at limit", strings.Repeat("<a>", maxNFODepth-1) + id + strings.Repeat("</a>", maxNFODepth-1), false},
+		{"depth exceeded", id + strings.Repeat("<a>", maxNFODepth+1) + strings.Repeat("</a>", maxNFODepth+1), true},
+		{"nodes at limit", id + strings.Repeat("<a/>", maxNFONodes-1), false},
+		{"nodes exceeded", id + strings.Repeat("<a/>", maxNFONodes), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hint, err := ParseNFO(strings.NewReader(tc.body))
+			if tc.over {
+				if err == nil || len(hint.ExternalIDs) != 0 {
+					t.Fatalf("over-limit hint = %+v, error = %v", hint, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertExternalIDs(t, hint.ExternalIDs, []ExternalID{{Source: "tmdb", ID: "42"}})
+		})
+	}
+}
+
 func TestParseNFOExtractsUniqueIDsAndParseHints(t *testing.T) {
 	input := strings.NewReader(`<?xml version="1.0"?>
 <movie>
