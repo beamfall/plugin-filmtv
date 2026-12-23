@@ -207,6 +207,27 @@ func Bundle() sdk.Bundle {
 			"movie":   {"en": "Movie", "fr": "Film"},
 			"episode": {"en": "Episode", "fr": "Épisode"},
 		},
+		LockableMediaFields: []string{
+			"title",
+			"sortTitle",
+			"summary",
+			"year",
+			sdk.MediaFieldKeyPrefix + "original-title",
+			sdk.MediaFieldKeyPrefix + EpisodeTitleField,
+			sdk.MediaFieldKeyPrefix + AlternateTitleField,
+			sdk.MediaFieldKeyPrefix + "tagline",
+			sdk.MediaFieldKeyPrefix + "certification",
+			sdk.MediaFieldKeyPrefix + "certification-display",
+			sdk.MediaFieldKeyPrefix + "release-date",
+			sdk.MediaFieldKeyPrefix + AirDateField,
+			sdk.MediaFieldKeyPrefix + "production-status",
+			sdk.MediaFieldKeyPrefix + "network",
+			sdk.MediaFieldKeyPrefix + outlineField,
+			sdk.MediaFieldKeyPrefix + userRatingField,
+			sdk.MediaFieldKeyPrefix + tagsField,
+			sdk.MediaFieldKeyPrefix + runtimeField,
+			sdk.MediaFieldKeyPrefix + trailerField,
+		},
 		// How sibling Media differ on a card (CORE-1226): season and
 		// episode ordinals plus the episode's own title. A movie carries none
 		// of these values, so it renders no subtitle.
@@ -510,6 +531,18 @@ func Bundle() sdk.Bundle {
 			{ID: "show-detail", Role: "detail", EntityKind: "show",
 				Sections: []sdk.SectionSpec{
 					{ID: "show-info", Kind: "info",
+						Title:  sdk.LocaleString{"en": "Details", "fr": "Détails"},
+						Source: sdk.SourceSpec{Kind: "entity-media"}},
+				}},
+			{ID: "film-series-detail", Role: "detail", EntityKind: "film-series",
+				Sections: []sdk.SectionSpec{
+					{ID: "films", Kind: "grid",
+						Title:       sdk.LocaleString{"en": "Films", "fr": "Films"},
+						ArtworkSlot: "poster", Source: sdk.SourceSpec{Kind: "entity-media"}},
+				}},
+			{ID: "person-detail", Role: "detail", EntityKind: "person",
+				Sections: []sdk.SectionSpec{
+					{ID: "person-info", Kind: "info",
 						Title:  sdk.LocaleString{"en": "Details", "fr": "Détails"},
 						Source: sdk.SourceSpec{Kind: "entity-media"}},
 				}},
@@ -941,6 +974,24 @@ func Bundle() sdk.Bundle {
 				},
 				// Series-shaped, like tmdb-tv: the file is an episode.
 				ImpliedMediaFields: map[string]string{"media.class": "episode"},
+				EntityMaps: []sdk.EntityMap{
+					{Kind: "show", Container: true, ArtworkPath: "data.image",
+						ArtworkMap: map[string]string{
+							"backdrop": tvdbArtwork("background"),
+							"banner":   tvdbArtwork("banner"),
+							"logo":     tvdbArtwork("clearlogo"),
+						},
+						TitlePath: "data.translations.nameTranslations[language={config.metadata-language}].name||data.name",
+						FieldMap: map[string]string{
+							"summary":        "data.translations.overviewTranslations[language={config.metadata-language}].overview||data.overview",
+							"first-air-date": "data.firstAired",
+							"last-air-date":  "data.lastAired",
+							"status":         "data.status.name",
+							"network":        "data.originalNetwork.name",
+						}},
+					{Kind: "season", Container: true, Path: "data.seasons[number={sequence}]",
+						ArtworkPath: "image"},
+				},
 			},
 			// fanart.tv supplies supplemental movie and TV artwork (logos,
 			// clearart, banners, disc art, season posters). No API key is ever
@@ -1083,6 +1134,17 @@ func Bundle() sdk.Bundle {
 				// genres is a plain string array: each element is the name.
 				EntityMaps: []sdk.EntityMap{
 					{Kind: "genre", Relation: "genre-of", Path: "genres", NamePath: ""},
+					{Kind: "show", Container: true, ArtworkPath: "image.original",
+						TitlePath: "name",
+						FieldMap: map[string]string{
+							"first-air-date": "premiered",
+							"last-air-date":  "ended",
+							"status":         "status",
+							"network":        "network.name",
+						},
+						ContainerRelations: map[string]string{
+							"in-genre": "genre-of",
+						}},
 				},
 				// TVmaze allows at least 20 calls per 10 s per address.
 				MinRequestIntervalMS: tvmazeRequestIntervalMS,
@@ -1110,7 +1172,7 @@ func Bundle() sdk.Bundle {
 				SearchFieldMap:       anilistSearchFieldMap,
 				SearchArtworkMap:     anilistSearchArtworkMap,
 				ImpliedMediaFields:   map[string]string{"media.class": "episode"},
-				EntityMaps:           anilistEntityMaps,
+				EntityMaps:           anilistSeriesEntityMaps,
 				MinRequestIntervalMS: anilistRequestIntervalMS,
 			},
 			{
@@ -1371,6 +1433,17 @@ var (
 		{Kind: "genre", Relation: "genre-of", Path: "Media.genres", NamePath: ""},
 		{Kind: "studio", Relation: "produced", Path: "Media.studios.nodes", NamePath: "name"},
 	}
+	anilistSeriesEntityMaps = append(slices.Clone(anilistEntityMaps), sdk.EntityMap{
+		Kind:        "show",
+		Container:   true,
+		ArtworkPath: "Media.coverImage.extraLarge",
+		ArtworkMap:  map[string]string{"backdrop": "Media.bannerImage"},
+		TitlePath:   "Media.title.romaji",
+		ContainerRelations: map[string]string{
+			"in-genre":    "genre-of",
+			"produced-by": "produced",
+		},
+	})
 )
 
 // setupCredentialField declares one optional, advanced, server-scoped setup

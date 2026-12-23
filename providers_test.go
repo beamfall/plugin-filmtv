@@ -206,7 +206,12 @@ func TestAnimeEntityMaps(t *testing.T) {
 		},
 	}
 	for id, maps := range want {
-		got := scraperByID(t, id).EntityMaps
+		var got []sdk.EntityMap
+		for _, em := range scraperByID(t, id).EntityMaps {
+			if !em.Container {
+				got = append(got, em)
+			}
+		}
 		if len(got) != len(maps) {
 			t.Errorf("%s EntityMaps = %#v, want %#v", id, got, maps)
 			continue

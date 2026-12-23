@@ -47,8 +47,8 @@ account and has no telemetry.
   of Jellyfin 12; on an older Jellyfin, upgrade to 12 first. For Emby, import `library.db` from
   its data folder.
 - When you finish something, Beamfall can record it in your Trakt history
-  using the title's TMDB, IMDB, or TVDB ID. TV episodes are currently submitted as movie entries;
-  episode-aware submission is planned.
+  using the title's TMDB, IMDB, or TVDB ID — movies as movie entries and indexed TV episodes as
+  episode entries.
 
 ## How it fits into Beamfall
 
