@@ -181,6 +181,11 @@ const EpisodeTitleField = "episode-title"
 // in another script, kept beside the Latin one ParsedMedia.Title searches by.
 const AlternateTitleField = "alternate-title"
 
+// EditionField is the plugin-declared Media field that carries a film's
+// edition ("Director's Cut", "Extended", "IMAX"), extracted from the filename
+// or folder name by the parser.
+const EditionField = "edition"
+
 // AirDateField is the declared date Media field that carries an episode's air
 // date. The parser fills it for a dated episode ("Show 2023-03-01.mkv");
 // identification fills it from the provider.
@@ -305,6 +310,9 @@ func (p *Parser) ParseMediaFields(path string, _ sdk.ParseProbe) []sdk.ParsedTex
 	if name.alternateTitle != "" {
 		fields = append(fields, sdk.ParsedTextField{Name: AlternateTitleField, Text: name.alternateTitle})
 	}
+	if name.parsed.Class == "movie" && name.edition != "" {
+		fields = append(fields, sdk.ParsedTextField{Name: EditionField, Text: name.edition})
+	}
 	return fields
 }
 
@@ -326,16 +334,20 @@ func (p *Parser) ParseTypedMediaFields(path string, _ sdk.ParseProbe) []sdk.Pars
 	if name.alternateTitle != "" {
 		fields = append(fields, sdk.ParsedField{Name: AlternateTitleField, Text: name.alternateTitle})
 	}
+	if name.parsed.Class == "movie" && name.edition != "" {
+		fields = append(fields, sdk.ParsedField{Name: EditionField, Text: name.edition})
+	}
 	return fields
 }
 
 // nameParse is the path-only parse of one file name: the parsed fields
-// (without provider hints), the alternate title of a dual-titled name and,
-// for an episode, its own title when the name carries one and its air date
-// when it is a dated episode.
+// (without provider hints), the alternate title of a dual-titled name, a film's
+// edition, and, for an episode, its own title when the name carries one and
+// its air date when it is a dated episode.
 type nameParse struct {
 	parsed         sdk.ParsedMedia
 	alternateTitle string
+	edition        string
 	episodeTitle   string
 	airDate        time.Time
 }
@@ -365,11 +377,26 @@ func parseName(path string) (nameParse, bool) {
 			result = partParse
 		}
 	}
-	if !filmFolderContext(path, &result.parsed) {
+	var fromFolder bool
+	if ok, fromFolder = filmFolderContext(path, &result.parsed); !ok {
 		return nameParse{}, false
 	}
 	if result.parsed.VersionLabel == "" && result.parsed.Class == "movie" {
 		result.parsed.VersionLabel = edition
+	}
+	if result.parsed.Class == "movie" {
+		switch {
+		case edition != "":
+			result.edition = canonicalOrKeepEdition(edition)
+		case result.parsed.VersionLabel != "":
+			if e := extractEdition(result.parsed.VersionLabel); e != "" {
+				result.edition = e
+			} else if fromFolder {
+				if _, folderEdition := cutEditionTag(filepath.Base(filepath.Dir(path))); folderEdition != "" {
+					result.edition = canonicalOrKeepEdition(folderEdition)
+				}
+			}
+		}
 	}
 	if result.parsed.Class == "movie" && result.parsed.Year > 0 {
 		result.parsed.Title = cutFilmRegion(result.parsed.Title)
@@ -567,7 +594,11 @@ func parseStem(path, name string) (nameParse, bool) {
 	var alternate string
 	parsed.Title, alternate = splitAlternateTitle(parsed.Title)
 	if !isEpisode {
-		return nameParse{parsed: parsed, alternateTitle: alternate}, true
+		var filmEdition string
+		if parsed.Class == "movie" {
+			filmEdition = extractEdition(name[cut:])
+		}
+		return nameParse{parsed: parsed, alternateTitle: alternate, edition: filmEdition}, true
 	}
 	return nameParse{
 		parsed:         parsed,
@@ -594,6 +625,51 @@ func cutEditionTag(name string) (string, string) {
 		label = ""
 	}
 	return strings.TrimSpace(reEditionTag.ReplaceAllString(name, " ")), label
+}
+
+// canonicalOrKeepEdition normalizes a known common edition label to its
+// canonical form and otherwise returns label unchanged.
+func canonicalOrKeepEdition(label string) string {
+	if e := extractEdition(label); e != "" {
+		return e
+	}
+	return label
+}
+
+// extractEdition extracts a common film edition ("Director's Cut", "Extended",
+// "Theatrical", "IMAX", "Unrated", "Remastered", "Final Cut") from s, returning
+// the canonical edition name or "" when none is present.
+func extractEdition(s string) string {
+	lower := strings.ReplaceAll(strings.ToLower(s), "’", "'")
+	words := strings.FieldsFunc(lower, func(r rune) bool {
+		return r != '\'' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	for i := 0; i < len(words); i++ {
+		if i+1 < len(words) {
+			if (words[i] == "director's" || words[i] == "directors") && words[i+1] == "cut" {
+				return "Director's Cut"
+			}
+			if words[i] == "final" && words[i+1] == "cut" {
+				return "Final Cut"
+			}
+		}
+		if i+2 < len(words) && words[i] == "director" && words[i+1] == "s" && words[i+2] == "cut" {
+			return "Director's Cut"
+		}
+		switch words[i] {
+		case "extended":
+			return "Extended"
+		case "theatrical":
+			return "Theatrical"
+		case "imax":
+			return "IMAX"
+		case "unrated":
+			return "Unrated"
+		case "remastered":
+			return "Remastered"
+		}
+	}
+	return ""
 }
 
 // reStackMarker is a stacked-part marker ending a film's file name: "cd1",
@@ -678,27 +754,28 @@ func filmFolder(path string) (title string, year int, ok bool) {
 // in: a file named for no film ("video.mkv", a bare "cd1") takes the
 // folder's title, and a file named for the folder's film takes its year,
 // title spelling and edition. Any other file keeps its own parse: a folder
-// can hold more than one film. It reports whether parsed now has a title.
-func filmFolderContext(path string, parsed *sdk.ParsedMedia) bool {
+// can hold more than one film. It reports whether parsed now has a title and
+// whether the folder was confirmed to name the same film.
+func filmFolderContext(path string, parsed *sdk.ParsedMedia) (hasTitle, fromFolder bool) {
 	if parsed.Class == "episode" {
-		return parsed.Title != ""
+		return parsed.Title != "", false
 	}
 	title, year, ok := filmFolder(path)
 	if !ok {
-		return parsed.Title != ""
+		return parsed.Title != "", false
 	}
 	generic := parsed.Title == "" || genericFilmNames[asciiLower(parsed.Title)]
 	if !generic && (normalizeTitle(parsed.Title) != normalizeTitle(title) || parsed.Year != 0 && parsed.Year != year) {
-		return parsed.Title != ""
+		return parsed.Title != "", false
 	}
 	if generic && parsed.Year != 0 && parsed.Year != year {
-		return parsed.Title != ""
+		return parsed.Title != "", false
 	}
 	parsed.Title, parsed.Year, parsed.Class = title, year, "movie"
 	if parsed.VersionLabel == "" {
 		_, parsed.VersionLabel = cutEditionTag(filepath.Base(filepath.Dir(path)))
 	}
-	return true
+	return true, true
 }
 
 // alternateTitleBars separate the two titles of a dual-titled name. A file

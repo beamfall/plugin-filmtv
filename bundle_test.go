@@ -1008,3 +1008,29 @@ func TestBundleSupportsPreviewClips(t *testing.T) {
 		t.Fatal("Bundle().SupportsPreviewClips = false, want true")
 	}
 }
+
+func TestBundleHomeRows(t *testing.T) {
+	b := filmtv.Bundle()
+	if len(b.HomeRows) == 0 {
+		t.Fatal("Bundle().HomeRows is empty")
+	}
+	if len(b.HomeRows) > sdk.MaxHomeRows {
+		t.Fatalf("len(Bundle().HomeRows) = %d, want <= %d", len(b.HomeRows), sdk.MaxHomeRows)
+	}
+	var suggested []string
+	for _, row := range b.HomeRows {
+		if row.Suggested {
+			suggested = append(suggested, row.ID)
+		}
+	}
+	if len(suggested) > sdk.MaxSuggestedHomeRows {
+		t.Fatalf("suggested HomeRows = %v (%d), want <= %d", suggested, len(suggested), sdk.MaxSuggestedHomeRows)
+	}
+	wantSuggested := []string{"continue-watching", "recently-added"}
+	if !reflect.DeepEqual(suggested, wantSuggested) {
+		t.Errorf("suggested HomeRows = %v, want %v", suggested, wantSuggested)
+	}
+	if err := sdk.ValidateBundle(b); err != nil {
+		t.Fatalf("ValidateBundle: %v", err)
+	}
+}

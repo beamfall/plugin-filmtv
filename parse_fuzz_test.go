@@ -123,6 +123,10 @@ func FuzzParseFilename(f *testing.F) {
 				if !latinOnly(got.Title) || !otherScriptOnly(field.Text) {
 					t.Fatalf("Parse(%q) = %q with alternate title %q", path, got.Title, field.Text)
 				}
+			} else if field.Name == EditionField {
+				if got.Class != "movie" {
+					t.Fatalf("ParseMediaFields(%q) = %+v for class %q", path, fields, got.Class)
+				}
 			} else if got.Class != "episode" || field.Name != EpisodeTitleField {
 				t.Fatalf("ParseMediaFields(%q) = %+v for class %q", path, fields, got.Class)
 			}
@@ -149,6 +153,7 @@ func FuzzParseFilename(f *testing.F) {
 			typedNames[field.Name] = true
 			switch {
 			case field.Name == AlternateTitleField && field.Date.IsZero() && field.Text != "" && field.Text == cleanTitle(field.Text):
+			case field.Name == EditionField && got.Class == "movie" && field.Date.IsZero() && field.Text != "" && field.Text == cleanTitle(field.Text):
 			case got.Class != "episode":
 				t.Fatalf("ParseTypedMediaFields(%q) = %+v for class %q", path, typed, got.Class)
 			case field.Name == AirDateField && !field.Date.IsZero() && field.Text == "":
