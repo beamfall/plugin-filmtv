@@ -44,21 +44,19 @@ type WatchRow struct {
 	LastPlayed time.Time
 }
 
-// openReadOnly opens a foreign server database read-only. The path is an
-// operator-supplied export file (the user provides it per run; no live
-// connection is held). mode=ro + immutable=1 guarantees the import never
-// writes the original file even if it is a live copy.
+// openReadOnly opens a foreign server database read-only without immutable=1 so
+// uncheckpointed -wal changes are visible.
 func openReadOnly(path string) (*sql.DB, error) {
 	// Percent-encode a literal '?' or '#' in the operator-supplied path before
 	// splicing it into the DSN. Unescaped, either character would be misread
 	// as the start of the DSN's query string or fragment: modernc.org/sqlite
 	// splits the DSN at the *first* '?' in the whole string (see its
 	// newConn), so a '?' inside the path truncates or corrupts the intended
-	// "mode=ro&immutable=1" query and could silently drop the read-only
-	// guarantee. The standard SQLite URI filename parser (SQLITE_OPEN_URI)
-	// percent-decodes the path back to its literal bytes, so this round-trips
-	// correctly; unlike url.PathEscape, it leaves '/' untouched.
-	dsn := "file:" + escapeSQLiteURIPath(path) + "?mode=ro&immutable=1"
+	// "mode=ro" query and could silently drop the read-only guarantee.
+	// The standard SQLite URI filename parser (SQLITE_OPEN_URI) percent-decodes
+	// the path back to its literal bytes, so this round-trips correctly;
+	// unlike url.PathEscape, it leaves '/' untouched.
+	dsn := "file:" + escapeSQLiteURIPath(path) + "?mode=ro"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open foreign db %q: %w", path, err)
@@ -126,7 +124,7 @@ func StreamPlexWatchRows(ctx context.Context, path string, visit func(WatchRow) 
 		LEFT JOIN metadata_item_settings mis ON mis.guid = md.guid
 		WHERE mp.file IS NOT NULL AND mp.file <> ''
 		  AND (COALESCE(mis.view_offset, 0) > 0 OR COALESCE(mis.view_count, 0) > 0)
-		ORDER BY mp.file COLLATE BINARY`)
+		ORDER BY mp.file COLLATE BINARY, COALESCE(mis.last_viewed_at, 0), COALESCE(mis.view_offset, 0), COALESCE(mis.view_count, 0), COALESCE(mi.duration, 0)`)
 	if err != nil {
 		return fmt.Errorf("query plex watch-state: %w", err)
 	}

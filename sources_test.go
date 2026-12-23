@@ -235,9 +235,7 @@ func TestPlexSourceItemsBySourceUser(t *testing.T) {
 	want["Alice#1"] = append(want["Alice#1"], sdk.ForeignItem{
 		Path: "/zero-rated.mkv", Rating: sdk.Rating{Present: true, Value: 0, Scale: 10},
 	})
-	for account, items := range want {
-		want[account] = append(items, collections...)
-	}
+	want["Alice#1"] = append(want["Alice#1"], collections...)
 	if len(got) != len(want) {
 		t.Fatalf("ItemsBySourceUser returned %d accounts, want %d", len(got), len(want))
 	}
@@ -336,8 +334,12 @@ func TestPlexSourceItemsBySourceUser(t *testing.T) {
 			t.Fatal(err)
 		}
 		for account := range want {
-			if !reflect.DeepEqual(items[account], collections) {
-				t.Errorf("collection items for %s = %#v, want %#v", account, items[account], collections)
+			var wantCollections []sdk.ForeignItem
+			if account == "Alice#1" {
+				wantCollections = collections
+			}
+			if !reflect.DeepEqual(items[account], wantCollections) {
+				t.Errorf("collection items for %s = %#v, want %#v", account, items[account], wantCollections)
 			}
 		}
 		if legacy, err := collectFilmTVStream(source); err != nil || len(legacy) != 0 {
@@ -452,6 +454,7 @@ func TestJellyfinAndEmbySourcesItemsBySourceUser(t *testing.T) {
 		DurationSeconds: 90, OccurredAt: time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)}}
 	jellyfinMember := sdk.ForeignItem{Path: "/b.mkv", CollectionMember: sdk.CollectionMember{Present: true, Name: "Set", Position: 3}}
 	embyMember := sdk.ForeignItem{Path: "/b.mkv", CollectionMember: sdk.CollectionMember{Present: true, Name: "Set"}}
+	embyFav := sdk.ForeignItem{Path: "/b.mkv", Favorite: true}
 	all := []string{sdk.CategoryWatchState, sdk.CategoryRatings, sdk.CategoryCollections}
 	embyAll := []string{sdk.CategoryWatchState, sdk.CategoryCollections}
 	for _, test := range []struct {
@@ -461,7 +464,7 @@ func TestJellyfinAndEmbySourcesItemsBySourceUser(t *testing.T) {
 		want       map[string][]sdk.ForeignItem
 	}{
 		{name: "jellyfin all", source: NewJellyfinSourceForCategories(jellyfinPath, all), categories: all, want: map[string][]sdk.ForeignItem{
-			"owner#U1": {watched, {Path: "/b.mkv", Rating: sdk.Rating{Present: true, Value: 7.5, Scale: 10}, Favorite: true}, jellyfinMember},
+			"owner#U1": {watched, {Path: "/b.mkv", Rating: sdk.Rating{Present: true, Value: 7.5, Scale: 10}, Favorite: true}},
 			"idle#U2":  {jellyfinMember},
 		}},
 		{name: "jellyfin ratings", source: NewJellyfinSourceForCategories(jellyfinPath, []string{sdk.CategoryRatings}),
@@ -476,14 +479,14 @@ func TestJellyfinAndEmbySourcesItemsBySourceUser(t *testing.T) {
 				"owner#U1": {watched}, "idle#U2": nil,
 			}},
 		{name: "emby legacy factory", source: NewEmbySource(embyPath), categories: embyAll,
-			want: map[string][]sdk.ForeignItem{"#1": {watched}}},
+			want: map[string][]sdk.ForeignItem{"#1": {watched, embyFav}}},
 		{name: "emby all", source: NewEmbySourceForCategories(embyPath, all), categories: embyAll, want: map[string][]sdk.ForeignItem{
-			"#1": {watched, embyMember},
+			"#1": {watched, embyFav, embyMember},
 		}},
 		{name: "emby collections", source: NewEmbySourceForCategories(embyPath, []string{sdk.CategoryCollections}),
 			categories: []string{sdk.CategoryCollections}, want: map[string][]sdk.ForeignItem{"#1": {embyMember}}},
 		{name: "emby collections with user", source: NewEmbySourceForCategories(embyPath, []string{sdk.CategoryWatchState, sdk.CategoryCollections}),
-			categories: embyAll, want: map[string][]sdk.ForeignItem{"#1": {watched, embyMember}}},
+			categories: embyAll, want: map[string][]sdk.ForeignItem{"#1": {watched, embyFav, embyMember}}},
 		{name: "emby ratings unsupported", source: NewEmbySourceForCategories(embyPath, []string{sdk.CategoryRatings}),
 			categories: []string{}, want: map[string][]sdk.ForeignItem{"#1": nil}},
 	} {
@@ -504,5 +507,23 @@ func TestJellyfinAndEmbySourcesItemsBySourceUser(t *testing.T) {
 				t.Errorf("items = %#v\nwant  %#v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestEmbySourceFavoritesGatedOnWatchState(t *testing.T) {
+	dir := t.TempDir()
+	embyPath := filepath.Join(dir, "library.db")
+	seedFilmTVDatabase(t, embyPath, []string{
+		`CREATE TABLE MediaItems (Id INTEGER PRIMARY KEY, type INT, ParentId INT, Path TEXT, Name TEXT, RunTimeTicks INTEGER, UserDataKeyId INT)`,
+		`CREATE TABLE UserDatas (UserDataKeyId INT, userId INT, rating REAL, played INT, playCount INT, isFavorite INT, playbackPositionTicks INTEGER, LastPlayedDateInt INT)`,
+		`INSERT INTO MediaItems (Id, type, Path, Name, RunTimeTicks, UserDataKeyId) VALUES (1, 5, '/fav.mkv', 'Fav', 900000000, 10)`,
+		`INSERT INTO UserDatas VALUES (10, 1, NULL, 0, 0, 1, 0, NULL)`,
+	})
+	got, err := requireSourceUserItems(t, NewEmbySourceForCategories(embyPath, []string{sdk.CategoryWatchState})).ItemsBySourceUser(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got["#1"]) != 1 || !got["#1"][0].Favorite || got["#1"][0].Path != "/fav.mkv" {
+		t.Fatalf("Emby favorites = %#v, want /fav.mkv Favorite=true", got)
 	}
 }

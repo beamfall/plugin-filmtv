@@ -127,12 +127,15 @@ func (s multiUserSource) Categories() []string {
 // ItemsBySourceUser supplies Core with account-specific playback state, ratings
 // and favourites. The SDK has no favourites category, so favourites travel with
 // the ratings category (CORE-2895).
-// Library-wide collection memberships are available under each source-user key.
+// Library-wide collections are attached once, to the first sorted source user.
 func (s multiUserSource) ItemsBySourceUser(ctx context.Context) (map[string][]sdk.ForeignItem, error) {
+	watchSelected := s.categories == nil || slices.Contains(s.categories, sdk.CategoryWatchState)
+	ratingsSelected := slices.Contains(s.categories, sdk.CategoryRatings)
+	favoritesSelected := ratingsSelected || (!slices.Contains(s.supported, sdk.CategoryRatings) && watchSelected)
 	options := foreignimport.ReadOptions{
-		WatchState:  s.categories == nil || slices.Contains(s.categories, sdk.CategoryWatchState),
-		Ratings:     slices.Contains(s.categories, sdk.CategoryRatings),
-		Favorites:   slices.Contains(s.categories, sdk.CategoryRatings),
+		WatchState:  watchSelected,
+		Ratings:     ratingsSelected,
+		Favorites:   favoritesSelected,
 		Collections: slices.Contains(s.categories, sdk.CategoryCollections),
 	}
 	accounts, memberships, err := s.readByUser(ctx, s.dbPath, options)
@@ -153,12 +156,25 @@ func (s multiUserSource) ItemsBySourceUser(ctx context.Context) (map[string][]sd
 			},
 		})
 	}
+	accountKeys := make([]string, 0, len(accounts))
+	for account := range accounts {
+		accountKeys = append(accountKeys, account)
+	}
+	slices.Sort(accountKeys)
 	byUser := make(map[string][]sdk.ForeignItem, len(accounts))
-	for account, rows := range accounts {
+	for idx, account := range accountKeys {
+		rows := accounts[account]
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		items := make([]sdk.ForeignItem, 0, len(rows)+len(collectionItems))
+		extra := 0
+		if idx == 0 {
+			extra = len(collectionItems)
+		}
+		var items []sdk.ForeignItem
+		if len(rows)+extra > 0 {
+			items = make([]sdk.ForeignItem, 0, len(rows)+extra)
+		}
 		for _, row := range rows {
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -173,7 +189,10 @@ func (s multiUserSource) ItemsBySourceUser(ctx context.Context) (map[string][]sd
 			item.Favorite = row.Favorite
 			items = append(items, item)
 		}
-		byUser[account] = append(items, collectionItems...)
+		if idx == 0 && len(collectionItems) > 0 {
+			items = append(items, collectionItems...)
+		}
+		byUser[account] = items
 	}
 	return byUser, nil
 }

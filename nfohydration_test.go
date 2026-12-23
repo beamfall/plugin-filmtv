@@ -407,6 +407,9 @@ func TestSelectCertification(t *testing.T) {
 		policy bool
 	}{
 		"Rated PG-13":                {"PG-13", true},
+		"PG / R":                     {"R", true},
+		"US:PG / US:RATED R":         {"R", true},
+		"R / US:PG":                  {"PG", true},
 		"US:R / UK:15":               {"R", true},
 		"CA:PG / US:R":               {"R", true},
 		"CA:PG / R":                  {"R", true},
@@ -952,5 +955,36 @@ func TestNFOHydrationCreditsBillingOrderAndMerge(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Relations, want) {
 		t.Fatalf("Relations =\n%#v\nwant\n%#v", got.Relations, want)
+	}
+}
+
+func TestMultiEpisodeNFOHydrationStrictestCertAndSumRuntime(t *testing.T) {
+	dir := t.TempDir()
+	media := filepath.Join(dir, "Show S01E01E02.mkv")
+	sidecar := filepath.Join(dir, "Show S01E01E02.nfo")
+	doc := `<episodedetails><title>One</title><runtime>22</runtime><mpaa>rated pg</mpaa></episodedetails>
+<episodedetails><title>Two</title><runtime>24</runtime><mpaa>RATED R</mpaa></episodedetails>`
+	writeNFO(t, sidecar, doc)
+
+	got := LocalNFOHydration(media)
+	if !got.Found || got.Partial {
+		t.Fatalf("got Found=%v Partial=%v, want Found=true Partial=false", got.Found, got.Partial)
+	}
+	fields := map[string]SidecarField{}
+	for _, f := range got.MediaFields {
+		fields[f.Name] = f
+	}
+	if fields[runtimeField].Number != 46 {
+		t.Errorf("runtime = %v, want 46", fields[runtimeField].Number)
+	}
+	if fields["certification"].Text != "R" || fields["certification-display"].Text != "R" {
+		t.Errorf("certification = %q / display = %q, want R", fields["certification"].Text, fields["certification-display"].Text)
+	}
+
+	// Truncated/partial NFO sets Partial=true so callers skip relation wipe.
+	writeNFO(t, sidecar, `<episodedetails><title>One</title><plot>cut`)
+	partial := LocalNFOHydration(media)
+	if !partial.Found || !partial.Partial {
+		t.Fatalf("partial Found=%v Partial=%v, want true/true", partial.Found, partial.Partial)
 	}
 }

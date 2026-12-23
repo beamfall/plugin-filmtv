@@ -421,3 +421,21 @@ func TestOriginCountriesAndSeasonCount(t *testing.T) {
 		t.Errorf("US file vs GB origin with year = %.4f, want below the bar", got)
 	}
 }
+
+func TestContradictingRegionCodesBelowAutoApply(t *testing.T) {
+	scorer := filmtv.NewScorer()
+	parsed := sdk.ParsedMedia{
+		Title:    "Who Wants to Be a Millionaire US",
+		Year:     1999,
+		Class:    "episode",
+		Sequence: "1",
+		Index:    1,
+	}
+	cand := sdk.Candidate{
+		Title: "Who Wants to Be a Millionaire (UK)",
+		Year:  1999,
+	}
+	if got := scorer.Score(cand, parsed); got >= filmtv.AutoApplyThreshold {
+		t.Errorf("Score = %.4f, want < %.2f for contradicting region codes", got, filmtv.AutoApplyThreshold)
+	}
+}

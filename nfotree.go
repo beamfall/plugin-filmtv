@@ -102,14 +102,27 @@ func walkNFOTreeContext(ctx context.Context, dir string) ([]mediaimport.NFOItem,
 }
 
 // nfoSidecarFor returns the nearest NFO describing mediaPath. A per-file
-// sidecar wins, then the film-level folder NFO, then the nearest tvshow.nfo in
-// the media folder or an ancestor show folder.
+// sidecar wins, then the film-level folder NFO (unless mediaPath is an extra),
+// then the nearest tvshow.nfo in the media folder or an ancestor show folder.
 func nfoSidecarFor(mediaPath string) (string, bool) {
+	sidecars := nfoSidecarsFor(mediaPath)
+	if len(sidecars) == 0 {
+		return "", false
+	}
+	return sidecars[0], true
+}
+
+// nfoSidecarsFor returns all existing NFO sidecars describing mediaPath in
+// priority order: per-file <base>.nfo, folder film NFO (skipped for extras),
+// and ancestor tvshow.nfo files.
+func nfoSidecarsFor(mediaPath string) []string {
 	dir := filepath.Dir(mediaPath)
 	base := strings.TrimSuffix(filepath.Base(mediaPath), filepath.Ext(mediaPath))
 	candidates := []string{
 		filepath.Join(dir, base+".nfo"),
-		filepath.Join(dir, "mo"+"vie.nfo"),
+	}
+	if !isExtraStem(base) {
+		candidates = append(candidates, filepath.Join(dir, "mo"+"vie.nfo"))
 	}
 	for current := dir; ; current = filepath.Dir(current) {
 		candidates = append(candidates, filepath.Join(current, "tvshow.nfo"))
@@ -118,12 +131,13 @@ func nfoSidecarFor(mediaPath string) (string, bool) {
 			break
 		}
 	}
+	var found []string
 	for _, candidate := range candidates {
 		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
-			return candidate, true
+			found = append(found, candidate)
 		}
 	}
-	return "", false
+	return found
 }
 
 // parseNFOFile opens and parses one NFO file through mediaimport.ParseNFO. A

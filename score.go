@@ -309,6 +309,11 @@ func titleScore(parsed sdk.ParsedMedia, candTitle string, origin []string) (scor
 				return originMismatchScore, false
 			case aRegion == "" || bRegion == "":
 				return regionFoldScore, false
+			default:
+				// Explicit contradicting region codes (e.g. US vs UK) must not
+				// auto-apply even when the base title is long enough for
+				// Jaccard + year to clear AutoApplyThreshold.
+				return originMismatchScore, false
 			}
 		}
 	}

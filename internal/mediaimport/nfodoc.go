@@ -58,6 +58,7 @@ type NFOEntry struct {
 	Episode        int
 	HasSeason      bool
 	HasEpisode     bool
+	Partial        bool
 }
 
 // NFOActor is one <actor> credit. Order is the billing position; HasOrder is
@@ -82,7 +83,11 @@ func ParseNFODocument(r io.Reader) ([]NFOEntry, error) {
 	roots, err := readNFOTree(r)
 	var entries []NFOEntry
 	for _, root := range roots {
-		entries = append(entries, entryFromNode(root))
+		entry := entryFromNode(root)
+		if err != nil || !root.closed {
+			entry.Partial = true
+		}
+		entries = append(entries, entry)
 	}
 	if len(entries) == 0 {
 		if err == nil {
@@ -92,6 +97,11 @@ func ParseNFODocument(r io.Reader) ([]NFOEntry, error) {
 	}
 	return entries, nil
 }
+
+const (
+	maxNFODepth = 64
+	maxNFONodes = 50_000
+)
 
 // nfoNode is one element of the tolerant tree. closed is false for an element
 // the input ended (or broke) inside; its own text is then dropped as possibly
@@ -105,7 +115,7 @@ type nfoNode struct {
 }
 
 // readNFOTree decodes the document into root nodes, stopping at the first
-// syntax error or truncation and keeping what was built.
+// syntax error, depth/node cap, or truncation and keeping what was built.
 func readNFOTree(r io.Reader) ([]*nfoNode, error) {
 	br := bufio.NewReader(r)
 	if bom, _ := br.Peek(3); bytes.Equal(bom, []byte{0xEF, 0xBB, 0xBF}) {
@@ -117,6 +127,7 @@ func readNFOTree(r io.Reader) ([]*nfoNode, error) {
 	decoder.CharsetReader = nfoCharsetReader
 	var roots []*nfoNode
 	var stack []*nfoNode
+	nodeCount := 0
 	for {
 		token, err := decoder.Token()
 		if err != nil {
@@ -127,6 +138,13 @@ func readNFOTree(r io.Reader) ([]*nfoNode, error) {
 		}
 		switch t := token.(type) {
 		case xml.StartElement:
+			if len(stack) >= maxNFODepth {
+				return roots, fmt.Errorf("nfo: xml depth exceeded %d", maxNFODepth)
+			}
+			nodeCount++
+			if nodeCount > maxNFONodes {
+				return roots, fmt.Errorf("nfo: xml node count exceeded %d", maxNFONodes)
+			}
 			node := &nfoNode{name: strings.ToLower(t.Name.Local)}
 			for _, attr := range t.Attr {
 				if node.attrs == nil {
@@ -142,11 +160,19 @@ func readNFOTree(r io.Reader) ([]*nfoNode, error) {
 			}
 			stack = append(stack, node)
 		case xml.EndElement:
-			if len(stack) == 0 {
+			endName := strings.ToLower(t.Name.Local)
+			matchIdx := -1
+			for i := len(stack) - 1; i >= 0; i-- {
+				if stack[i].name == endName {
+					matchIdx = i
+					break
+				}
+			}
+			if matchIdx < 0 {
 				continue
 			}
-			stack[len(stack)-1].closed = true
-			stack = stack[:len(stack)-1]
+			stack[matchIdx].closed = true
+			stack = stack[:matchIdx]
 		case xml.CharData:
 			if len(stack) > 0 {
 				stack[len(stack)-1].text.Write(t)

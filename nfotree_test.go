@@ -171,3 +171,35 @@ func TestWalkNFOTreeReturnsRootOpenFailure(t *testing.T) {
 		t.Fatal("walkNFOTree() err = nil, want non-nil for an unopenable root")
 	}
 }
+
+func TestNFOProviderIDsCollectUpwardAndSkipMovieNFOOnExtras(t *testing.T) {
+	root := t.TempDir()
+	showDir := filepath.Join(root, "Show")
+	seasonDir := filepath.Join(showDir, "Season 01")
+	if err := os.MkdirAll(seasonDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(showDir, "tvshow.nfo"), []byte(`<tvshow><uniqueid type="tmdb">9988</uniqueid></tvshow>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	epMedia := filepath.Join(seasonDir, "S01E01.mkv")
+	if err := os.WriteFile(filepath.Join(seasonDir, "S01E01.nfo"), []byte(`<episodedetails><title>Pilot</title></episodedetails>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hints, src := providerIDHints(epMedia)
+	if src != "nfo" || hints["tmdb"] != "9988" {
+		t.Errorf("episode with ID-less nfo got hints=%v src=%v, want tmdb=9988 from tvshow.nfo", hints, src)
+	}
+
+	movieDir := filepath.Join(root, "Film (2020)")
+	if err := os.MkdirAll(movieDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(movieDir, "mo"+"vie.nfo"), []byte(`<movie><uniqueid type="tmdb">1122</uniqueid></movie>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	extraMedia := filepath.Join(movieDir, "Film-trailer.mkv")
+	if extraHints, _ := providerIDHints(extraMedia); len(extraHints) != 0 {
+		t.Errorf("extra inherited movie.nfo hints: %v", extraHints)
+	}
+}

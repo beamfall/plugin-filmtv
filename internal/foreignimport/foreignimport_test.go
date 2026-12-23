@@ -757,3 +757,36 @@ func TestReadEmbyDegradesMalformedLastPlayedDate(t *testing.T) {
 		t.Fatalf("ReadEmby(non-numeric RunTimeTicks) = %v; want a scan error", err)
 	}
 }
+
+func TestOpenReadOnlySeesUncheckpointedWAL(t *testing.T) {
+	path := fixtureDB(t, "wal-plex.db",
+		`PRAGMA journal_mode=WAL`,
+		`CREATE TABLE metadata_items (id INTEGER PRIMARY KEY, guid TEXT)`,
+		`CREATE TABLE media_items (id INTEGER PRIMARY KEY, metadata_item_id INTEGER, duration INTEGER)`,
+		`CREATE TABLE media_parts (id INTEGER PRIMARY KEY, media_item_id INTEGER, file TEXT)`,
+		`CREATE TABLE metadata_item_settings (guid TEXT, view_offset INTEGER, view_count INTEGER, last_viewed_at INTEGER)`,
+	)
+	// Write a row while holding a connection so it stays in -wal without checkpointing.
+	writer, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Close() }()
+	for _, stmt := range []string{
+		`INSERT INTO metadata_items VALUES (1, 'plex://movie/1')`,
+		`INSERT INTO media_items VALUES (1, 1, 120000)`,
+		`INSERT INTO media_parts VALUES (1, 1, '/wal-movie.mkv')`,
+		`INSERT INTO metadata_item_settings VALUES ('plex://movie/1', 5000, 1, 1700000000)`,
+	} {
+		if _, err := writer.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := ReadPlexContext(t.Context(), path)
+	if err != nil {
+		t.Fatalf("ReadPlexContext: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Path != "/wal-movie.mkv" {
+		t.Fatalf("rows = %#v, want /wal-movie.mkv from WAL", rows)
+	}
+}
