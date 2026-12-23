@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -84,7 +85,7 @@ func ParseNFODocument(r io.Reader) ([]NFOEntry, error) {
 	var entries []NFOEntry
 	for _, root := range roots {
 		entry := entryFromNode(root)
-		if err != nil || !root.closed {
+		if err != nil || !root.closed || root.broken {
 			entry.Partial = true
 		}
 		entries = append(entries, entry)
@@ -117,13 +118,15 @@ func checkNFOLimits(depth, nodes int) error {
 
 // nfoNode is one element of the tolerant tree. closed is false for an element
 // the input ended (or broke) inside; its own text is then dropped as possibly
-// cut, while its closed children are kept.
+// cut, while its closed children are kept. broken marks a root holding
+// mismatched end tags.
 type nfoNode struct {
 	name     string
 	attrs    map[string]string
 	text     strings.Builder
 	children []*nfoNode
 	closed   bool
+	broken   bool
 }
 
 // readNFOTree decodes the document into root nodes, stopping at the first
@@ -141,10 +144,14 @@ func readNFOTree(r io.Reader) ([]*nfoNode, error) {
 	var stack []*nfoNode
 	nodeCount := 0
 	for {
-		token, err := decoder.Token()
+		// RawToken, because Token closes unfinished elements itself.
+		token, err := decoder.RawToken()
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				return roots, nil
+				if len(stack) == 0 {
+					return roots, nil
+				}
+				err = io.ErrUnexpectedEOF
 			}
 			return roots, fmt.Errorf("nfo: %w", err)
 		}
@@ -178,7 +185,17 @@ func readNFOTree(r io.Reader) ([]*nfoNode, error) {
 				}
 			}
 			if matchIdx < 0 {
+				if len(roots) == 0 {
+					return nil, fmt.Errorf("nfo: unexpected end element </%s>", endName)
+				}
+				roots[len(roots)-1].broken = true
 				continue
+			}
+			// HTML void tags in a plot, such as <br>, are not damage.
+			for _, open := range stack[matchIdx+1:] {
+				if !isHTMLVoid(open.name) {
+					stack[0].broken = true
+				}
 			}
 			stack[matchIdx].closed = true
 			stack = stack[:matchIdx]
@@ -188,6 +205,12 @@ func readNFOTree(r io.Reader) ([]*nfoNode, error) {
 			}
 		}
 	}
+}
+
+func isHTMLVoid(name string) bool {
+	return slices.ContainsFunc(xml.HTMLAutoClose, func(void string) bool {
+		return strings.EqualFold(void, name)
+	})
 }
 
 // value is the node's trimmed text, or "" for an unclosed node.

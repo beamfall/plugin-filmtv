@@ -305,3 +305,19 @@ func TestParseNFODocumentDepthAndEndTagMatching(t *testing.T) {
 		t.Errorf("expected 1 Partial entry on depth cap, got %+v", deepEntries)
 	}
 }
+
+func TestParseNFODocumentMarksMismatchedTagsPartial(t *testing.T) {
+	for doc, partial := range map[string]bool{
+		"<movie><title>Kept</title><actor><name>A</name></movie>":           true,
+		"<movie><title>Kept</title></stray></movie>":                        true,
+		"<movie><title>Kept</title></movie></stray>":                        true,
+		"<movie><plot>one<br>two</plot></movie>":                            false,
+		"<movie><plot>one<br/>two</plot></movie>":                           false,
+		"<movie><title>Kept</title></movie>\nhttps://example.test/?a=1&b=2": false,
+	} {
+		entries, err := ParseNFODocument(strings.NewReader(doc))
+		if err != nil || len(entries) != 1 || entries[0].Partial != partial {
+			t.Errorf("%q: entries = %+v, err = %v, want Partial %v", doc, entries, err, partial)
+		}
+	}
+}
