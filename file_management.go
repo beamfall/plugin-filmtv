@@ -99,13 +99,16 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 			EmbedArtworkSlot: "poster",
 			FieldMappings: []sdk.TagFieldMappingSpec{
 				{
+					// Movies populate title; episodes override NFO <title> below via
+					// media.episode-title when present.
 					Source:     "title",
-					FormatKeys: map[string]string{"mp4": "©nam", "mkv": "TITLE"},
+					FormatKeys: map[string]string{"nfo-sidecar": "title", "mp4": "©nam", "mkv": "TITLE"},
 					MultiValue: "first",
 					Writable:   true,
 				},
 				{
-					// Episode NFO files read episode names from <title>.
+					// Episode NFO files read episode names from <title>, ordered after
+					// title so non-empty episode titles override movie/display titles.
 					Source:     "media." + EpisodeTitleField,
 					FormatKeys: map[string]string{"nfo-sidecar": "title", "mp4": "----:com.apple.iTunes:EPISODE_TITLE", "mkv": "EPISODE_TITLE"},
 					MultiValue: "first",

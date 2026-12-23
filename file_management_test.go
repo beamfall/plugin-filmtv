@@ -152,24 +152,36 @@ func TestFileManagementTagWritebackMappings(t *testing.T) {
 		t.Fatal("FileManagement.TagWriteback is nil")
 	}
 
-	seenWritable := make(map[string]map[string]string)
+	seenWritable := make(map[string]map[string][]string)
 	for _, m := range fm.TagWriteback.FieldMappings {
 		if !m.Writable {
 			continue
 		}
 		for format, key := range m.FormatKeys {
 			if seenWritable[format] == nil {
-				seenWritable[format] = make(map[string]string)
+				seenWritable[format] = make(map[string][]string)
 			}
-			if prev, exists := seenWritable[format][key]; exists {
-				t.Errorf("writable tag collision in format %q on key %q: both %q and %q",
-					format, key, prev, m.Source)
-			}
-			seenWritable[format][key] = m.Source
+			seenWritable[format][key] = append(seenWritable[format][key], m.Source)
 		}
 	}
 
-	if got := seenWritable["nfo-sidecar"]["title"]; got != "media."+filmtv.EpisodeTitleField {
-		t.Errorf("nfo-sidecar title owner = %q, want %q", got, "media."+filmtv.EpisodeTitleField)
+	// Intentional fallback pair: movies write NFO <title> from title; episodes
+	// override it with media.episode-title when non-empty.
+	wantNFOTitle := []string{"title", "media." + filmtv.EpisodeTitleField}
+	gotNFOTitle := seenWritable["nfo-sidecar"]["title"]
+	if len(gotNFOTitle) != len(wantNFOTitle) || gotNFOTitle[0] != wantNFOTitle[0] || gotNFOTitle[1] != wantNFOTitle[1] {
+		t.Errorf("nfo-sidecar title owners = %v, want %v", gotNFOTitle, wantNFOTitle)
+	}
+
+	for format, keys := range seenWritable {
+		for key, sources := range keys {
+			if len(sources) <= 1 {
+				continue
+			}
+			if format == "nfo-sidecar" && key == "title" {
+				continue
+			}
+			t.Errorf("unintended writable tag collision in format %q on key %q: %v", format, key, sources)
+		}
 	}
 }
