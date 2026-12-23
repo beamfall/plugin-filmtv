@@ -145,6 +145,8 @@ func Bundle() sdk.Bundle {
 			// is the Latin one, so library search still finds the native one.
 			{Name: AlternateTitleField, Type: "text", Searchable: true,
 				Label: sdk.LocaleString{"en": "Alternate Title", "fr": "Titre alternatif"}},
+			{Name: EditionField, Type: "text", Filterable: true, Searchable: true,
+				Label: sdk.LocaleString{"en": "Edition", "fr": "Édition"}},
 			// Set by Core's hydration seam once a file's local show and
 			// season containers are written (local.go).
 			{Name: HydratedField, Type: "flag",
@@ -215,6 +217,7 @@ func Bundle() sdk.Bundle {
 			sdk.MediaFieldKeyPrefix + "original-title",
 			sdk.MediaFieldKeyPrefix + EpisodeTitleField,
 			sdk.MediaFieldKeyPrefix + AlternateTitleField,
+			sdk.MediaFieldKeyPrefix + EditionField,
 			sdk.MediaFieldKeyPrefix + "tagline",
 			sdk.MediaFieldKeyPrefix + "certification",
 			sdk.MediaFieldKeyPrefix + "certification-display",
