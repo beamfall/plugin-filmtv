@@ -377,7 +377,8 @@ func parseName(path string) (nameParse, bool) {
 			result = partParse
 		}
 	}
-	if !filmFolderContext(path, &result.parsed) {
+	var fromFolder bool
+	if ok, fromFolder = filmFolderContext(path, &result.parsed); !ok {
 		return nameParse{}, false
 	}
 	if result.parsed.VersionLabel == "" && result.parsed.Class == "movie" {
@@ -390,8 +391,10 @@ func parseName(path string) (nameParse, bool) {
 		case result.parsed.VersionLabel != "":
 			if e := extractEdition(result.parsed.VersionLabel); e != "" {
 				result.edition = e
-			} else if _, folderEdition := cutEditionTag(filepath.Base(filepath.Dir(path))); folderEdition != "" {
-				result.edition = canonicalOrKeepEdition(folderEdition)
+			} else if fromFolder {
+				if _, folderEdition := cutEditionTag(filepath.Base(filepath.Dir(path))); folderEdition != "" {
+					result.edition = canonicalOrKeepEdition(folderEdition)
+				}
 			}
 		}
 	}
@@ -751,27 +754,28 @@ func filmFolder(path string) (title string, year int, ok bool) {
 // in: a file named for no film ("video.mkv", a bare "cd1") takes the
 // folder's title, and a file named for the folder's film takes its year,
 // title spelling and edition. Any other file keeps its own parse: a folder
-// can hold more than one film. It reports whether parsed now has a title.
-func filmFolderContext(path string, parsed *sdk.ParsedMedia) bool {
+// can hold more than one film. It reports whether parsed now has a title and
+// whether the folder was confirmed to name the same film.
+func filmFolderContext(path string, parsed *sdk.ParsedMedia) (hasTitle, fromFolder bool) {
 	if parsed.Class == "episode" {
-		return parsed.Title != ""
+		return parsed.Title != "", false
 	}
 	title, year, ok := filmFolder(path)
 	if !ok {
-		return parsed.Title != ""
+		return parsed.Title != "", false
 	}
 	generic := parsed.Title == "" || genericFilmNames[asciiLower(parsed.Title)]
 	if !generic && (normalizeTitle(parsed.Title) != normalizeTitle(title) || parsed.Year != 0 && parsed.Year != year) {
-		return parsed.Title != ""
+		return parsed.Title != "", false
 	}
 	if generic && parsed.Year != 0 && parsed.Year != year {
-		return parsed.Title != ""
+		return parsed.Title != "", false
 	}
 	parsed.Title, parsed.Year, parsed.Class = title, year, "movie"
 	if parsed.VersionLabel == "" {
 		_, parsed.VersionLabel = cutEditionTag(filepath.Base(filepath.Dir(path)))
 	}
-	return true
+	return true, true
 }
 
 // alternateTitleBars separate the two titles of a dual-titled name. A file

@@ -1045,7 +1045,7 @@ func Bundle() sdk.Bundle {
 							"status":         "data.status.name",
 							"network":        "data.originalNetwork.name",
 						}},
-					{Kind: "season", Container: true, Path: "data.seasons[number={sequence}]",
+					{Kind: "season", Container: true, Path: "data.seasons[number={sequence},type.type=official]",
 						ArtworkPath: "image"},
 				},
 			},

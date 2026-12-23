@@ -53,7 +53,9 @@ func TestParseEdition(t *testing.T) {
 		{"final-cut-edition-tag", "Blade Runner (1982) {edition-Final Cut}.mkv", "Final Cut"},
 		{"final-cut-version-label", "Blade Runner (1982) - The Final Cut.mkv", "Final Cut"},
 		{"folder-edition-tag", "Movies/Aliens (1986) {edition-Special Edition}/Aliens (1986).mkv", "Special Edition"},
-		// Controls: non-edition version labels, title words, episodes.
+		{"folder-edition-tag-with-resolution", "Movies/Aliens (1986) {edition-Special Edition}/Aliens (1986) - 1080p.mkv", "Special Edition"},
+		// Controls: non-edition version labels, title words, episodes, mismatched film folders.
+		{"different-film-in-edition-folder", "Movies/Aliens (1986) {edition-Special Edition}/Heat (1995) - 1080p.mkv", ""},
 		{"resolution-version-label", "Heat (1995) - 1080p.mkv", ""},
 		{"title-final-cut", "The.Final.Cut.2004.1080p.mkv", ""},
 		{"title-extended-family", "Extended.Family.2023.1080p.mkv", ""},

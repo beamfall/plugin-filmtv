@@ -7,6 +7,7 @@ import (
 
 	filmtv "github.com/beamfall/plugin-filmtv"
 	sdk "github.com/beamfall/plugin-sdk"
+	"github.com/beamfall/plugin-sdk/sdktest"
 )
 
 func tvdbSeries(t *testing.T) sdk.ScraperSpec {
@@ -89,5 +90,65 @@ func TestTVDBFollowsTheV4API(t *testing.T) {
 	}
 	if !strings.HasPrefix(scraper.ArtworkMap["poster"], "data.image") {
 		t.Errorf("poster = %q, want the base-record image", scraper.ArtworkMap["poster"])
+	}
+}
+
+// TestTVDBSeasonContainerFiltersOfficialOrder pins the TVDB season container
+// EntityMap to type.type=official so duplicate season numbers from alternate
+// orders (such as DVD order appearing before Aired order) do not supply the
+// wrong season poster.
+func TestTVDBSeasonContainerFiltersOfficialOrder(t *testing.T) {
+	scraper := tvdbSeries(t)
+	var seasonMap *sdk.EntityMap
+	resolved := make([]sdk.EntityMap, len(scraper.EntityMaps))
+	copy(resolved, scraper.EntityMaps)
+	for i := range resolved {
+		if resolved[i].Container && resolved[i].Kind == "season" {
+			resolved[i].Path = strings.ReplaceAll(resolved[i].Path, "{sequence}", "1")
+			seasonMap = &resolved[i]
+		}
+	}
+	if seasonMap == nil {
+		t.Fatal("tvdb-series declares no season container EntityMap")
+	}
+	if !strings.Contains(seasonMap.Path, "type.type=official") {
+		t.Fatalf("season container Path = %q, want type.type=official filter", seasonMap.Path)
+	}
+	scraper.EntityMaps = resolved
+
+	const wantPoster = "https://artworks.thetvdb.com/banners/seasons/2064402.jpg"
+	doc := map[string]any{
+		"data": map[string]any{
+			"name":  "Harbor Watch",
+			"image": "https://artworks.thetvdb.com/banners/posters/432087.jpg",
+			"seasons": []any{
+				map[string]any{
+					"id":     float64(2064407),
+					"number": float64(1),
+					"image":  "https://artworks.thetvdb.com/banners/seasons/2064407.jpg",
+					"type":   map[string]any{"id": float64(2), "name": "DVD Order", "type": "dvd"},
+				},
+				map[string]any{
+					"id":     float64(2064402),
+					"number": float64(1),
+					"image":  wantPoster,
+					"type":   map[string]any{"id": float64(1), "name": "Aired Order", "type": "official"},
+				},
+			},
+		},
+	}
+
+	trace := sdktest.CompileScraperTrace(scraper, sdktest.TraceInput{
+		ID:        "432087",
+		LookupDoc: doc,
+	})
+	var gotPoster string
+	for _, c := range trace.Containers {
+		if c.Kind == "season" {
+			gotPoster = c.Artwork["poster"]
+		}
+	}
+	if gotPoster != wantPoster {
+		t.Fatalf("season 1 poster = %q, want official order %q", gotPoster, wantPoster)
 	}
 }
