@@ -22,21 +22,21 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				DisplayName: sdk.LocaleString{"en": "TV Clean", "fr": "Séries (épuré)"},
 				FamilyScope: "tvshows",
 				MediaClass:  "video",
-				Template:    "{rel.season-episode.season-of.title}[ ({year})]/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - S{rel.season-episode.number|pad:2}E{partOrdinal|pad:2}[ - {media.episode-title}][ - {versionLabel}].{ext}",
+				Template:    "{rel.season-episode.season-of.title}/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - S{rel.season-episode.number|pad:2}E{partOrdinal|pad:2}[ - {media.episode-title}][ - {versionLabel}].{ext}",
 			},
 			{
 				ID:          "tv-detailed",
 				DisplayName: sdk.LocaleString{"en": "TV Detailed", "fr": "Séries (détaillé)"},
 				FamilyScope: "tvshows",
 				MediaClass:  "video",
-				Template:    "{rel.season-episode.season-of.title} ({year})[ - {media.network}]/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} ({year}) - S{rel.season-episode.number|pad:2}E{partOrdinal|pad:2}[ - {media.episode-title}][ - {versionLabel}].{ext}",
+				Template:    "{rel.season-episode.season-of.title}[ - {media.network}]/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - S{rel.season-episode.number|pad:2}E{partOrdinal|pad:2}[ - {media.episode-title}][ - {versionLabel}].{ext}",
 			},
 			{
 				ID:          "tv-dated",
 				DisplayName: sdk.LocaleString{"en": "TV Dated", "fr": "Séries (daté)"},
 				FamilyScope: "tvshows",
 				MediaClass:  "video",
-				Template:    "{rel.season-episode.season-of.title}[ ({year})]/Season {media.air-date|year}/{rel.season-episode.season-of.title} - {media.air-date|iso}[ - {media.episode-title}][ - {versionLabel}].{ext}",
+				Template:    "{rel.season-episode.season-of.title}/Season {media.air-date|year}/{rel.season-episode.season-of.title} - {media.air-date|iso}[ - {media.episode-title}][ - {versionLabel}].{ext}",
 			},
 			{
 				ID:          "movie-folder",
@@ -100,13 +100,14 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 			FieldMappings: []sdk.TagFieldMappingSpec{
 				{
 					Source:     "title",
-					FormatKeys: map[string]string{"nfo-sidecar": "title", "mp4": "©nam", "mkv": "TITLE"},
+					FormatKeys: map[string]string{"mp4": "©nam", "mkv": "TITLE"},
 					MultiValue: "first",
 					Writable:   true,
 				},
 				{
+					// Episode NFO files read episode names from <title>.
 					Source:     "media." + EpisodeTitleField,
-					FormatKeys: map[string]string{"nfo-sidecar": "episodetitle", "mp4": "----:com.apple.iTunes:EPISODE_TITLE", "mkv": "EPISODE_TITLE"},
+					FormatKeys: map[string]string{"nfo-sidecar": "title", "mp4": "----:com.apple.iTunes:EPISODE_TITLE", "mkv": "EPISODE_TITLE"},
 					MultiValue: "first",
 					Writable:   true,
 				},

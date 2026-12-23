@@ -61,7 +61,7 @@ func TestFileManagementConformance(t *testing.T) {
 				},
 				Relations: seasonRel("Breaking Bad", "1"),
 			},
-			WantPath: "Breaking Bad (2008)/Season 01/Breaking Bad - S01E01 - Pilot.mkv",
+			WantPath: "Breaking Bad/Season 01/Breaking Bad - S01E01 - Pilot.mkv",
 		},
 		{
 			Name:     "tv-clean optional blocks collapse",
@@ -87,24 +87,23 @@ func TestFileManagementConformance(t *testing.T) {
 				},
 				Relations: seasonRel("Battlestar Galactica", "1"),
 			},
-			WantPath: "Battlestar Galactica (2004) - Syfy/Season 01/Battlestar Galactica (2004) - S01E03 - 33 - 1080p.mkv",
+			WantPath: "Battlestar Galactica - Syfy/Season 01/Battlestar Galactica - S01E03 - 33 - 1080p.mkv",
 		},
 		{
-			Name:     "tv-detailed missing required year",
+			Name:     "tv-detailed missing required episode ordinal",
 			PresetID: "tv-detailed",
 			Context: filetemplate.Context{
-				PartOrdinal: "1",
-				Ext:         "mkv",
-				Relations:   seasonRel("Battlestar Galactica", "1"),
+				Ext:       "mkv",
+				Relations: seasonRel("Battlestar Galactica", "1"),
 			},
-			WantPath:            "Battlestar Galactica ()/Season 01/Battlestar Galactica () - S01E01.mkv",
+			WantPath:            "Battlestar Galactica/Season 01/Battlestar Galactica - S01E.mkv",
 			WantMissingRequired: true,
 		},
 		{
 			Name:     "tv-dated daily show episode",
 			PresetID: "tv-dated",
 			Context: filetemplate.Context{
-				Year: "1996",
+				Year: "2024",
 				Ext:  "mkv",
 				MediaFields: map[string]string{
 					filmtv.AirDateField:      "2024-03-18",
@@ -112,7 +111,7 @@ func TestFileManagementConformance(t *testing.T) {
 				},
 				Relations: seasonRel("The Daily Show", "29"),
 			},
-			WantPath: "The Daily Show (1996)/Season 2024/The Daily Show - 2024-03-18 - Guest - Interview.mkv",
+			WantPath: "The Daily Show/Season 2024/The Daily Show - 2024-03-18 - Guest - Interview.mkv",
 		},
 		{
 			Name:     "movie-folder with version label",
@@ -168,5 +167,9 @@ func TestFileManagementTagWritebackMappings(t *testing.T) {
 			}
 			seenWritable[format][key] = m.Source
 		}
+	}
+
+	if got := seenWritable["nfo-sidecar"]["title"]; got != "media."+filmtv.EpisodeTitleField {
+		t.Errorf("nfo-sidecar title owner = %q, want %q", got, "media."+filmtv.EpisodeTitleField)
 	}
 }
