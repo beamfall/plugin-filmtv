@@ -124,6 +124,10 @@ func LocalNFOHydration(mediaPath string) NFOHydration {
 		return NFOHydration{Unreadable: true}
 	}
 	out := mediaHydration(entries)
+	if out.Partial {
+		// A prefix of the document would replace the full set of relations.
+		return NFOHydration{Unreadable: true, Partial: true}
+	}
 	out.Signature = signature
 	return out
 }

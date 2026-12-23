@@ -981,10 +981,11 @@ func TestMultiEpisodeNFOHydrationStrictestCertAndSumRuntime(t *testing.T) {
 		t.Errorf("certification = %q / display = %q, want R", fields["certification"].Text, fields["certification-display"].Text)
 	}
 
-	// Truncated/partial NFO sets Partial=true so callers skip relation wipe.
+	// A truncated or over-limit NFO carries nothing, so no caller can replace
+	// relations from a prefix.
 	writeNFO(t, sidecar, `<episodedetails><title>One</title><plot>cut`)
 	partial := LocalNFOHydration(media)
-	if !partial.Found || !partial.Partial {
-		t.Fatalf("partial Found=%v Partial=%v, want true/true", partial.Found, partial.Partial)
+	if partial.Found || !partial.Partial || !partial.Unreadable || partial.Title != "" {
+		t.Fatalf("partial = %+v, want unreadable", partial)
 	}
 }
