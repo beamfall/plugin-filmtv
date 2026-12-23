@@ -1,6 +1,7 @@
 package filmtv_test
 
 import (
+	"strconv"
 	"testing"
 
 	sdk "github.com/beamfall/plugin-sdk"
@@ -10,21 +11,55 @@ import (
 	filmtv "github.com/beamfall/plugin-filmtv"
 )
 
+func seasonRel(showTitle, seasonNum string) map[string]filetemplate.RelationValue {
+	return map[string]filetemplate.RelationValue{
+		filmtv.SeasonEpisodeRelation: {
+			Fields: map[string]string{"number": seasonNum},
+			Relations: map[string]filetemplate.RelationValue{
+				filmtv.SeasonOfRelation: {Title: showTitle},
+			},
+		},
+	}
+}
+
+func TestMixedDefaultEpisodeRoundTrip(t *testing.T) {
+	var template string
+	for _, preset := range filmtv.Bundle().FileManagement.Presets {
+		if preset.Default && preset.FamilyScope == "mixed" {
+			template = preset.Template
+		}
+	}
+	tmpl, err := filetemplate.Parse(template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parser := filmtv.New()
+	for i, token := range []string{"S02E03", "S02E04"} {
+		source := "Breaking.Bad." + token + ".mkv"
+		episode, ok := parser.Parse(source, sdk.ParseProbe{})
+		if !ok || episode.Title != "Breaking Bad" || episode.Sequence != "2" || episode.Index != i+3 {
+			t.Fatalf("Parse(%q) = %+v, ok=%t", source, episode, ok)
+		}
+		path := tmpl.Render(filetemplate.Context{
+			Title:       episode.Title,
+			PartOrdinal: strconv.Itoa(episode.Index),
+			Relations:   seasonRel(episode.Title, episode.Sequence),
+			Ext:         "mkv",
+		}).Path
+		if want := "Breaking Bad/Season 02/Breaking Bad - " + token + ".mkv"; path != want {
+			t.Fatalf("rendered %q, want %q", path, want)
+		}
+		got, ok := parser.Parse(path, sdk.ParseProbe{})
+		if !ok || got.Class != "episode" || got.Title != episode.Title || got.Sequence != episode.Sequence || got.Index != episode.Index {
+			t.Fatalf("Parse(%q) = %+v, want identity of %+v", path, got, episode)
+		}
+	}
+}
+
 func TestFileManagementConformance(t *testing.T) {
 	bundle := filmtv.Bundle()
 	if err := sdk.ValidateBundle(bundle); err != nil {
 		t.Fatalf("sdk.ValidateBundle: %v", err)
-	}
-
-	seasonRel := func(showTitle, seasonNum string) map[string]filetemplate.RelationValue {
-		return map[string]filetemplate.RelationValue{
-			filmtv.SeasonEpisodeRelation: {
-				Fields: map[string]string{"number": seasonNum},
-				Relations: map[string]filetemplate.RelationValue{
-					filmtv.SeasonOfRelation: {Title: showTitle},
-				},
-			},
-		}
 	}
 
 	sdktest.RunFileManagementConformance(t, bundle, []sdktest.FileManagementFixture{
@@ -42,12 +77,13 @@ func TestFileManagementConformance(t *testing.T) {
 			Name:     "mixed-standard episode",
 			PresetID: "mixed-standard",
 			Context: filetemplate.Context{
-				Title:     "S01E01 - Pilot",
-				Year:      "2008",
-				Ext:       "mkv",
-				Relations: seasonRel("Breaking Bad", "1"),
+				Title:       "Breaking Bad",
+				PartOrdinal: "1",
+				Year:        "2008",
+				Ext:         "mkv",
+				Relations:   seasonRel("Breaking Bad", "1"),
 			},
-			WantPath: "Breaking Bad/Season 01/S01E01 - Pilot (2008).mkv",
+			WantPath: "Breaking Bad/Season 01/Breaking Bad (2008) - S01E01.mkv",
 		},
 		{
 			Name:     "tv-clean full episode",
