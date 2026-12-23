@@ -107,7 +107,7 @@ func NFOOwnedRelations() []SidecarRelationKind {
 
 // LocalNFOHydration reads the NFO sidecar of mediaPath: its own <stem>.nfo,
 // else the folder film NFO when the file is the folder's main feature. A
-// malformed document contributes what parsed. Container sidecars (tvshow.nfo,
+// malformed or over-limit document reads as unreadable. Container sidecars (tvshow.nfo,
 // season.nfo) are not read: Core has no field provenance for the show and
 // season Entities they describe. A failed sidecar lookup reads as unreadable,
 // never as no sidecar.
