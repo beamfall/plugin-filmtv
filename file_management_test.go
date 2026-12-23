@@ -29,6 +29,27 @@ func TestFileManagementConformance(t *testing.T) {
 
 	sdktest.RunFileManagementConformance(t, bundle, []sdktest.FileManagementFixture{
 		{
+			Name:     "mixed-standard movie",
+			PresetID: "mixed-standard",
+			Context: filetemplate.Context{
+				Title: "Inception",
+				Year:  "2010",
+				Ext:   "mkv",
+			},
+			WantPath: "Inception (2010).mkv",
+		},
+		{
+			Name:     "mixed-standard episode",
+			PresetID: "mixed-standard",
+			Context: filetemplate.Context{
+				Title:     "S01E01 - Pilot",
+				Year:      "2008",
+				Ext:       "mkv",
+				Relations: seasonRel("Breaking Bad", "1"),
+			},
+			WantPath: "Breaking Bad/Season 01/S01E01 - Pilot (2008).mkv",
+		},
+		{
 			Name:     "tv-clean full episode",
 			PresetID: "tv-clean",
 			Context: filetemplate.Context{
@@ -53,8 +74,8 @@ func TestFileManagementConformance(t *testing.T) {
 			WantPath: "Andor/Season 02/Andor - S02E12.mp4",
 		},
 		{
-			Name:     "tv-id-pinned with network and version",
-			PresetID: "tv-id-pinned",
+			Name:     "tv-detailed with network and version",
+			PresetID: "tv-detailed",
 			Context: filetemplate.Context{
 				Year:         "2004",
 				PartOrdinal:  "3",
@@ -69,8 +90,8 @@ func TestFileManagementConformance(t *testing.T) {
 			WantPath: "Battlestar Galactica (2004) - Syfy/Season 01/Battlestar Galactica (2004) - S01E03 - 33 - 1080p.mkv",
 		},
 		{
-			Name:     "tv-id-pinned missing required year",
-			PresetID: "tv-id-pinned",
+			Name:     "tv-detailed missing required year",
+			PresetID: "tv-detailed",
 			Context: filetemplate.Context{
 				PartOrdinal: "1",
 				Ext:         "mkv",
@@ -124,4 +145,28 @@ func TestFileManagementConformance(t *testing.T) {
 			WantPath: "Inception (2010).mkv",
 		},
 	})
+}
+
+func TestFileManagementTagWritebackMappings(t *testing.T) {
+	fm := filmtv.Bundle().FileManagement
+	if fm == nil || fm.TagWriteback == nil {
+		t.Fatal("FileManagement.TagWriteback is nil")
+	}
+
+	seenWritable := make(map[string]map[string]string)
+	for _, m := range fm.TagWriteback.FieldMappings {
+		if !m.Writable {
+			continue
+		}
+		for format, key := range m.FormatKeys {
+			if seenWritable[format] == nil {
+				seenWritable[format] = make(map[string]string)
+			}
+			if prev, exists := seenWritable[format][key]; exists {
+				t.Errorf("writable tag collision in format %q on key %q: both %q and %q",
+					format, key, prev, m.Source)
+			}
+			seenWritable[format][key] = m.Source
+		}
+	}
 }
