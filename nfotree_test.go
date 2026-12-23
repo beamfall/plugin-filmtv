@@ -249,3 +249,30 @@ func TestNFOProviderIDsCollectUpwardAndSkipMovieNFOOnExtras(t *testing.T) {
 		t.Errorf("extra inherited movie.nfo hints: %v", extraHints)
 	}
 }
+
+func TestLinkedMediaFoldersKeepSidecars(t *testing.T) {
+	store := t.TempDir()
+	for name, body := range map[string]string{"Film/Film.nfo": "film", "Show/tvshow.nfo": "show"} {
+		path := filepath.Join(store, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(store, "Show", "Season 1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lib := t.TempDir()
+	for _, name := range []string{"Film", "Show"} {
+		if err := os.Symlink(filepath.Join(store, name), filepath.Join(lib, name)); err != nil {
+			t.Skipf("symlink: %v", err)
+		}
+	}
+	for _, media := range []string{"Film/Film.mkv", "Show/Season 1/Show.S01E01.mkv"} {
+		if got := nfoSidecarsFor(filepath.Join(lib, media)); len(got) != 1 {
+			t.Errorf("%s: sidecars = %v, want 1", media, got)
+		}
+	}
+}

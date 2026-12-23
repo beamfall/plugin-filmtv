@@ -107,7 +107,7 @@ func walkNFOTreeContext(ctx context.Context, dir string) ([]mediaimport.NFOItem,
 // walk arbitrary ancestors: only a season folder implies a parent show.
 func nfoSidecarsFor(mediaPath string) []string {
 	dir := filepath.Dir(mediaPath)
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		return nil
 	}
 	base := strings.TrimSuffix(filepath.Base(mediaPath), filepath.Ext(mediaPath))
@@ -122,7 +122,7 @@ func nfoSidecarsFor(mediaPath string) []string {
 		parent := filepath.Dir(dir)
 		name := asciiLower(filepath.Base(parent))
 		if parent != filepath.Dir(parent) && name != ".." && !tvFolders[name] && !filmFolders[name] {
-			if info, err := os.Lstat(parent); err == nil && info.IsDir() {
+			if info, err := os.Stat(parent); err == nil && info.IsDir() {
 				candidates = append(candidates, filepath.Join(parent, "tvshow.nfo"))
 			}
 		}

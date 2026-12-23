@@ -15,11 +15,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 // ticksPerSecond converts .NET TimeSpan ticks (100-nanosecond units, the unit
@@ -45,7 +47,8 @@ type WatchRow struct {
 }
 
 // openReadOnly opens a foreign server database read-only without immutable=1 so
-// uncheckpointed -wal changes are visible.
+// uncheckpointed -wal changes are visible. A cleanly closed WAL copy in a
+// read-only folder cannot be opened that way, and is read as immutable.
 func openReadOnly(path string) (*sql.DB, error) {
 	// Percent-encode a literal '?' or '#' in the operator-supplied path before
 	// splicing it into the DSN. Unescaped, either character would be misread
@@ -61,7 +64,38 @@ func openReadOnly(path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open foreign db %q: %w", path, err)
 	}
+	var version int
+	if err := db.QueryRow("PRAGMA schema_version").Scan(&version); err != nil && needsImmutable(path, err) {
+		_ = db.Close()
+		if db, err = sql.Open("sqlite", dsn+"&immutable=1"); err != nil {
+			return nil, fmt.Errorf("open foreign db %q: %w", path, err)
+		}
+	}
 	return db, nil
+}
+
+// needsImmutable reports that the open failed only because SQLite could not
+// write beside the database. A -wal or -journal file means it may hold changes
+// an immutable read would miss or tear.
+func needsImmutable(path string, err error) bool {
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) {
+		return false
+	}
+	const readOnlyDirectory, cantOpen = 1544, 14
+	if code := sqliteErr.Code(); code != readOnlyDirectory && code&0xff != cantOpen {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	for _, suffix := range []string{"-wal", "-journal"} {
+		if _, err := os.Lstat(resolved + suffix); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+	}
+	return true
 }
 
 // escapeSQLiteURIPath percent-encodes the '?', '#', and '%' characters in a

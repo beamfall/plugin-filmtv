@@ -790,3 +790,33 @@ func TestOpenReadOnlySeesUncheckpointedWAL(t *testing.T) {
 		t.Fatalf("rows = %#v, want /wal-movie.mkv from WAL", rows)
 	}
 }
+
+func TestOpenReadOnlyWALCopyInReadOnlyFolder(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "copy.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{"PRAGMA journal_mode=WAL", "CREATE TABLE t (n INTEGER)", "INSERT INTO t VALUES (7)"} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	ro, err := openReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ro.Close() }()
+	var n int
+	if err := ro.QueryRow("SELECT n FROM t").Scan(&n); err != nil || n != 7 {
+		t.Fatalf("n = %d, err = %v", n, err)
+	}
+}
