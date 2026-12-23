@@ -113,11 +113,12 @@ var certificationScale = []string{"TV-Y", "G", "TV-G", "TV-Y7", "PG", "TV-PG", "
 // Bundle returns the complete declarative Film & TV contribution.
 func Bundle() sdk.Bundle {
 	return sdk.Bundle{
-		ID:          PluginID,
-		Version:     "0.1.4",
-		SDKFloor:    "0.7.1",
-		SDKCeiling:  "0.7.1",
-		PlayerSpecs: playerSpecs(),
+		ID:             PluginID,
+		Version:        "0.1.4",
+		SDKFloor:       "0.7.1",
+		SDKCeiling:     "0.7.1",
+		PlayerSpecs:    playerSpecs(),
+		FileManagement: fileManagementSpec(),
 		Calendar: &sdk.CalendarSpec{
 			Enabled:          true,
 			DateFields:       []string{"air-date", "release-date"},

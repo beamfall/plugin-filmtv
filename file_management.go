@@ -1,0 +1,182 @@
+package filmtv
+
+import sdk "github.com/beamfall/plugin-sdk"
+
+// fileManagementSpec declares the Film & TV library naming presets, companion
+// sidecars, tag writeback mappings, and disk hygiene rules.
+func fileManagementSpec() *sdk.FileManagementSpec {
+	return &sdk.FileManagementSpec{
+		StorageBacked:  true,
+		FolderUnitMode: "dedicated-media-dir",
+		Presets: []sdk.NamingPresetSpec{
+			{
+				ID:          "tv-clean",
+				DisplayName: sdk.LocaleString{"en": "TV Clean", "fr": "Séries (épuré)"},
+				FamilyScope: "tvshows",
+				MediaClass:  "video",
+				Template:    "{rel.season-episode.season-of.title}[ ({year})]/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - S{rel.season-episode.number|pad:2}E{partOrdinal|pad:2}[ - {media.episode-title}][ - {versionLabel}].{ext}",
+				Default:     true,
+			},
+			{
+				ID:          "tv-id-pinned",
+				DisplayName: sdk.LocaleString{"en": "TV ID-Pinned", "fr": "Séries (identifiant)"},
+				FamilyScope: "tvshows",
+				MediaClass:  "video",
+				Template:    "{rel.season-episode.season-of.title} ({year})[ - {media.network}]/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} ({year}) - S{rel.season-episode.number|pad:2}E{partOrdinal|pad:2}[ - {media.episode-title}][ - {versionLabel}].{ext}",
+			},
+			{
+				ID:          "tv-dated",
+				DisplayName: sdk.LocaleString{"en": "TV Dated", "fr": "Séries (daté)"},
+				FamilyScope: "tvshows",
+				MediaClass:  "video",
+				Template:    "{rel.season-episode.season-of.title}[ ({year})]/Season {media.air-date|year}/{rel.season-episode.season-of.title} - {media.air-date|iso}[ - {media.episode-title}][ - {versionLabel}].{ext}",
+			},
+			{
+				ID:          "movie-folder",
+				DisplayName: sdk.LocaleString{"en": "Movie Folder", "fr": "Film (dossier)"},
+				FamilyScope: "films",
+				MediaClass:  "video",
+				Template:    "{title}[ ({year})]/{title}[ ({year})][ - {versionLabel}].{ext}",
+			},
+			{
+				ID:          "movie-flat",
+				DisplayName: sdk.LocaleString{"en": "Movie Flat", "fr": "Film (à plat)"},
+				FamilyScope: "films",
+				MediaClass:  "video",
+				Template:    "{title}[ ({year})][ - {versionLabel}].{ext}",
+			},
+		},
+		CompanionSidecars: []sdk.CompanionSidecarSpec{
+			{
+				Kind:            "caption",
+				MatchMode:       "stem-dot",
+				Extensions:      []string{"srt", "vtt", "ass", "ssa", "sub", "idx", "sup"},
+				RenameWithMedia: true,
+			},
+			{
+				Kind:            "metadata",
+				MatchMode:       "stem-exact",
+				Extensions:      []string{"nfo"},
+				RenameWithMedia: true,
+			},
+			{
+				Kind:            "artwork",
+				MatchMode:       "stem-suffix",
+				Suffixes:        []string{"-poster", "-fanart", "-thumb", "-clearlogo"},
+				Extensions:      []string{"jpg", "jpeg", "png", "webp"},
+				RenameWithMedia: true,
+			},
+			{
+				Kind:       "metadata",
+				MatchMode:  "folder-fixed",
+				FixedNames: []string{"tvshow.nfo", "season.nfo", "movie.nfo"},
+			},
+			{
+				Kind:       "artwork",
+				MatchMode:  "folder-fixed",
+				FixedNames: []string{"poster", "fanart"},
+				Extensions: []string{"jpg", "jpeg", "png", "webp"},
+			},
+		},
+		TagWriteback: &sdk.TagWritebackSpec{
+			Formats:          []string{"nfo-sidecar", "mp4", "mkv"},
+			EmbedArtworkSlot: "poster",
+			FieldMappings: []sdk.TagFieldMappingSpec{
+				{
+					Source:     "title",
+					FormatKeys: map[string]string{"nfo-sidecar": "title", "mp4": "©nam", "mkv": "TITLE"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source:     "sortTitle",
+					FormatKeys: map[string]string{"nfo-sidecar": "sorttitle", "mp4": "sonm", "mkv": "SORT_WITH"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source:     "year",
+					FormatKeys: map[string]string{"nfo-sidecar": "year", "mp4": "©day", "mkv": "DATE_RELEASED"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source:     "media.original-title",
+					FormatKeys: map[string]string{"nfo-sidecar": "originaltitle", "mkv": "ORIGINAL_TITLE"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source:     "media.tagline",
+					FormatKeys: map[string]string{"nfo-sidecar": "tagline", "mp4": "desc", "mkv": "SUMMARY"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source:     "media.certification",
+					FormatKeys: map[string]string{"nfo-sidecar": "mpaa", "mp4": "rtng", "mkv": "LAW_RATING"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source:     "media.release-date",
+					FormatKeys: map[string]string{"nfo-sidecar": "premiered", "mp4": "©day", "mkv": "DATE_RELEASED"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source:     "media." + AirDateField,
+					FormatKeys: map[string]string{"nfo-sidecar": "aired", "mp4": "©day", "mkv": "DATE_RELEASED"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source:     "media." + EpisodeTitleField,
+					FormatKeys: map[string]string{"nfo-sidecar": "title", "mp4": "©nam", "mkv": "TITLE"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source:     "media.network",
+					FormatKeys: map[string]string{"nfo-sidecar": "studio", "mp4": "tvnn", "mkv": "PUBLISHER"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source:     "rel." + SeasonEpisodeRelation + "." + SeasonOfRelation + ".title",
+					FormatKeys: map[string]string{"nfo-sidecar": "showtitle", "mp4": "tvsh", "mkv": "SERIES"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source:     "rel." + SeasonEpisodeRelation + ".number",
+					FormatKeys: map[string]string{"nfo-sidecar": "season", "mp4": "tvsn", "mkv": "PART_NUMBER"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source:     "partOrdinal",
+					FormatKeys: map[string]string{"nfo-sidecar": "episode", "mp4": "tves", "mkv": "PART_NUMBER"},
+					MultiValue: "first",
+					Writable:   true,
+				},
+				{
+					Source:     "rel.genre-of.title",
+					FormatKeys: map[string]string{"nfo-sidecar": "genre", "mp4": "©gen", "mkv": "GENRE"},
+					MultiValue: "repeat",
+					Writable:   true,
+				},
+				{
+					Source:     "rel.produced.title",
+					FormatKeys: map[string]string{"nfo-sidecar": "studio", "mkv": "PRODUCTION_STUDIO"},
+					MultiValue: "repeat",
+					Writable:   true,
+				},
+			},
+		},
+		HygieneRules: &sdk.DiskHygieneSpec{
+			JunkGlobs:             []string{"*.url", "*.nzb", "*.srr", "Thumbs.db", ".DS_Store"},
+			FlagUnmatchedSidecars: true,
+		},
+	}
+}
