@@ -547,6 +547,59 @@ func Bundle() sdk.Bundle {
 						Source: sdk.SourceSpec{Kind: "entity-media"}},
 				}},
 		},
+		// Home row candidates (ADR-0251 §3.4): at most two Suggested rows join
+		// the default Home; the remaining rows stay available in the row
+		// catalog. Every row uses a valid HomeRowKind and a Home-safe Source.
+		HomeRows: []sdk.HomeRowSpec{
+			{
+				Suggested: true,
+				SectionSpec: sdk.SectionSpec{
+					ID:          "continue-watching",
+					Kind:        "shelf",
+					Title:       sdk.LocaleString{"en": "Continue Watching", "fr": "Reprendre la lecture"},
+					ArtworkSlot: "poster",
+					Source:      sdk.SourceSpec{Kind: "continue-watching"},
+				},
+			},
+			{
+				Suggested: true,
+				SectionSpec: sdk.SectionSpec{
+					ID:          "recently-added",
+					Kind:        "shelf",
+					Title:       sdk.LocaleString{"en": "Recently Added", "fr": "Ajouts récents"},
+					ArtworkSlot: "poster",
+					Source:      sdk.SourceSpec{Kind: "recently-added"},
+				},
+			},
+			{
+				SectionSpec: sdk.SectionSpec{
+					ID:          "next-up",
+					Kind:        "shelf",
+					Title:       sdk.LocaleString{"en": "Next Up", "fr": "À suivre"},
+					ArtworkSlot: "poster",
+					Source:      sdk.SourceSpec{Kind: "next-up"},
+				},
+			},
+			{
+				SectionSpec: sdk.SectionSpec{
+					ID:          "browse-shows",
+					Kind:        "shelf",
+					Title:       sdk.LocaleString{"en": "Shows", "fr": "Séries"},
+					ArtworkSlot: "poster",
+					Source:      sdk.SourceSpec{Kind: "entity-items", EntityKind: "show"},
+				},
+			},
+			{
+				SectionSpec: sdk.SectionSpec{
+					ID:          "comedy",
+					Kind:        "shelf",
+					Title:       sdk.LocaleString{"en": "Comedy", "fr": "Comédie"},
+					ArtworkSlot: "poster",
+					Source: sdk.SourceSpec{Kind: "all-items",
+						EntityFilter: &sdk.EntityFilter{Kind: "genre", Name: "Comedy"}},
+				},
+			},
+		},
 		// TheTVDB returns a series' name and overview in its original
 		// language; tvdb-series reads the translation in this language and
 		// falls back to the original (CORE-1128). TheTVDB language codes are
