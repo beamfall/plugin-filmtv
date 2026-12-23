@@ -197,6 +197,10 @@ func Bundle() sdk.Bundle {
 				Label: sdk.LocaleString{"en": "Release Date", "fr": "Date de sortie"}},
 			{Name: AirDateField, Type: "date", Sortable: true,
 				Label: sdk.LocaleString{"en": "Air Date", "fr": "Date de diffusion"}},
+			// Core persists the parsed episode index on Media. File part
+			// ordinals instead order the files within a multipart item.
+			{Name: "index", Type: "number",
+				Label: sdk.LocaleString{"en": "Episode number", "fr": "Numéro d'épisode"}},
 			// Production status: Returning/Ended/Canceled —
 			// display data written verbatim from TMDB's `status`.
 			{Name: "production-status", Type: "text", Filterable: true,

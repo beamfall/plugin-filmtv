@@ -1,6 +1,7 @@
 package filmtv_test
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -77,7 +78,7 @@ func TestMixedDefaultEpisodeRoundTrip(t *testing.T) {
 		}
 		path := tmpl.Render(filetemplate.Context{
 			Title:       episode.Title,
-			PartOrdinal: strconv.Itoa(episode.Index),
+			MediaFields: map[string]string{"index": strconv.Itoa(episode.Index)},
 			Relations:   seasonRel(episode.Title, episode.Sequence),
 			Ext:         "mkv",
 		}).Path
@@ -113,7 +114,7 @@ func TestFileManagementConformance(t *testing.T) {
 			PresetID: "mixed-standard",
 			Context: filetemplate.Context{
 				Title:       "Breaking Bad",
-				PartOrdinal: "1",
+				MediaFields: map[string]string{"index": "1"},
 				Year:        "2008",
 				Ext:         "mkv",
 				Relations:   seasonRel("Breaking Bad", "1"),
@@ -124,10 +125,10 @@ func TestFileManagementConformance(t *testing.T) {
 			Name:     "tv-clean full episode",
 			PresetID: "tv-clean",
 			Context: filetemplate.Context{
-				Year:        "2008",
-				PartOrdinal: "1",
-				Ext:         "mkv",
+				Year: "2008",
+				Ext:  "mkv",
 				MediaFields: map[string]string{
+					"index":                  "1",
 					filmtv.EpisodeTitleField: "Pilot",
 				},
 				Relations: seasonRel("Breaking Bad", "1"),
@@ -138,7 +139,7 @@ func TestFileManagementConformance(t *testing.T) {
 			Name:     "tv-clean optional blocks collapse",
 			PresetID: "tv-clean",
 			Context: filetemplate.Context{
-				PartOrdinal: "12",
+				MediaFields: map[string]string{"index": "12"},
 				Ext:         "mp4",
 				Relations:   seasonRel("Andor", "2"),
 			},
@@ -149,10 +150,11 @@ func TestFileManagementConformance(t *testing.T) {
 			PresetID: "tv-detailed",
 			Context: filetemplate.Context{
 				Year:         "2004",
-				PartOrdinal:  "3",
+				PartOrdinal:  "1",
 				VersionLabel: "1080p",
 				Ext:          "mkv",
 				MediaFields: map[string]string{
+					"index":                  "3",
 					filmtv.EpisodeTitleField: "33",
 					"network":                "Syfy",
 				},
@@ -164,8 +166,9 @@ func TestFileManagementConformance(t *testing.T) {
 			Name:     "tv-detailed missing required episode ordinal",
 			PresetID: "tv-detailed",
 			Context: filetemplate.Context{
-				Ext:       "mkv",
-				Relations: seasonRel("Battlestar Galactica", "1"),
+				Ext:         "mkv",
+				PartOrdinal: "2",
+				Relations:   seasonRel("Battlestar Galactica", "1"),
 			},
 			WantPath:            "Battlestar Galactica/Season 01/Battlestar Galactica - S01E.mkv",
 			WantMissingRequired: true,
@@ -233,6 +236,35 @@ func TestFileManagementTagWritebackMappings(t *testing.T) {
 				seenWritable[format] = make(map[string][]string)
 			}
 			seenWritable[format][key] = append(seenWritable[format][key], m.Source)
+		}
+	}
+
+	// A certification such as PG-13 is text. MP4 rtng is a numeric
+	// explicit-content advisory, and no current source supplies that value.
+	if sources := seenWritable["mp4"]["rtng"]; len(sources) != 0 {
+		t.Errorf("unexpected MP4 advisory sources: %v", sources)
+	}
+	for _, tc := range []struct{ format, key, source string }{
+		{"nfo-sidecar", "mpaa", "media.certification"},
+		{"mkv", "LAW_RATING", "media.certification"},
+		{"mp4", "tvsn", "rel." + filmtv.SeasonEpisodeRelation + ".number"},
+		{"mp4", "tves", "media.index"},
+		{"nfo-sidecar", "episode", "media.index"},
+		{"mkv", "PART_NUMBER", "media.index"},
+		{"nfo-sidecar", "tagline", "media.tagline"},
+		{"mp4", "tvnn", "media.network"},
+	} {
+		if got := seenWritable[tc.format][tc.key]; !slices.Equal(got, []string{tc.source}) {
+			t.Errorf("%s %s sources = %v, want %s", tc.format, tc.key, got, tc.source)
+		}
+	}
+	for _, tc := range []struct{ format, key, source string }{
+		{"mp4", "desc", "media.tagline"},
+		{"mkv", "SUMMARY", "media.tagline"},
+		{"mkv", "PUBLISHER", "media.network"},
+	} {
+		if slices.Contains(seenWritable[tc.format][tc.key], tc.source) {
+			t.Errorf("%s %s must not be written from %s", tc.format, tc.key, tc.source)
 		}
 	}
 
