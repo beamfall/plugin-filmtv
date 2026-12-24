@@ -525,10 +525,10 @@ func parseStem(path, name string) (nameParse, bool) {
 
 	// A film with no year keeps a known version after " - ", as the naming
 	// presets write it, so a rename and a fresh scan agree.
-	if !isEpisode && parsed.Year == 0 && cut == len(name) {
+	if !isEpisode && parsed.Year == 0 && cut == len(name) && nearestLibraryFolder(filepath.Dir(path)) != "tv" {
 		if at := strings.LastIndex(name, " - "); at > titleStart {
 			label := strings.TrimSpace(name[at+len(" - "):])
-			if yearlessVersions[strings.ReplaceAll(asciiLower(label), "’", "'")] {
+			if key := asciiLower(label); yearlessVersions[key] || endsInEditionWord(key) {
 				parsed.VersionLabel = label
 				name, lower, cut = name[:at], lower[:at], at
 			}
@@ -856,15 +856,23 @@ func latinTitleFirst(title, a, b string) (string, string) {
 // Edition", "4K Remastered").
 var editionWords = map[string]bool{"cut": true, "edition": true, "version": true, "remaster": true, "remastered": true}
 
-// yearlessVersions are the version labels read on a film with no year. With
-// no year, nothing else separates a label from a subtitle ("Spider-Man -
-// Homecoming"), so only these are taken.
+// yearlessVersions are the version labels read on a film with no year,
+// besides those ending in an editionWords word. With no year, nothing else
+// separates a label from a subtitle ("Spider-Man - Homecoming"), so no other
+// text is taken.
 var yearlessVersions = map[string]bool{
-	"director's cut": true, "directors cut": true, "final cut": true,
-	"extended": true, "extended cut": true, "extended edition": true,
-	"theatrical": true, "theatrical cut": true, "uncut": true, "unrated": true,
-	"remastered": true, "imax": true,
+	"extended": true, "theatrical": true, "uncut": true, "unrated": true, "imax": true,
 	"2160p": true, "1080p": true, "720p": true, "480p": true, "4k": true,
+}
+
+// endsInEditionWord reports whether the last word of s, in lower case, is one
+// of editionWords. A word is a run of letters, digits and apostrophes
+// ("4K-Remastered" ends in "remastered").
+func endsInEditionWord(s string) bool {
+	words := strings.FieldsFunc(s, func(r rune) bool {
+		return r != '\'' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	return len(words) > 0 && editionWords[words[len(words)-1]]
 }
 
 // isTitleQualifier reports whether s, the text in parentheses at the end of
@@ -880,12 +888,7 @@ func isTitleQualifier(s string) bool {
 	if _, ok := releaseWords[lower]; ok {
 		return true
 	}
-	// A word is a run of letters, digits and apostrophes ("4K-Remastered"
-	// ends in "remastered").
-	words := strings.FieldsFunc(lower, func(r rune) bool {
-		return r != '\'' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	})
-	return len(words) > 0 && editionWords[words[len(words)-1]]
+	return endsInEditionWord(lower)
 }
 
 // letterScripts reports whether s has a Latin letter and whether it has a

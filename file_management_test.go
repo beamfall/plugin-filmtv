@@ -339,7 +339,7 @@ func TestMoviePartsRoundTrip(t *testing.T) {
 func TestYearlessMovieVersionRoundTrip(t *testing.T) {
 	parser := filmtv.New()
 	for _, id := range []string{"mixed-standard", "movie-folder", "movie-flat"} {
-		for _, version := range []string{"Final Cut", "Director's Cut", "Extended", "1080p"} {
+		for _, version := range []string{"Final Cut", "Director's Cut", "Director’s Cut", "Extended", "Special Edition", "4K Remastered", "1080p"} {
 			for _, part := range []string{"", "2"} {
 				path := presetTemplate(t, id).Render(filetemplate.Context{
 					Title:        "Heat",
