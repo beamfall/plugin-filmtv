@@ -3,6 +3,7 @@ package filmtv_test
 import (
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +61,11 @@ func TestDatedEpisodeParse(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				want = append(want, sdk.ParsedField{Name: filmtv.AirDateField, Date: date})
+				want = append(want, sdk.ParsedField{Name: filmtv.AirDateField, Date: date},
+					sdk.ParsedField{Name: filmtv.FileDateField, Date: date})
+			}
+			if tc.want.Class == "episode" && tc.want.Year > 0 {
+				want = append(want, sdk.ParsedField{Name: filmtv.FileShowYearField, Text: strconv.Itoa(tc.want.Year)})
 			}
 			if fields := p.ParseTypedMediaFields(tc.path, sdk.ParseProbe{}); !reflect.DeepEqual(fields, want) {
 				t.Errorf("ParseTypedMediaFields(%q) = %+v, want %+v", tc.path, fields, want)

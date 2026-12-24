@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -144,7 +145,7 @@ func FuzzParseFilename(f *testing.F) {
 			t.Fatalf("Parse(%q) returned out-of-contract year %d", path, got.Year)
 		}
 		typed := parser.ParseTypedMediaFields(path, sdk.ParseProbe{})
-		dated := false
+		dated, fileDated := false, false
 		typedNames := map[string]bool{}
 		for _, field := range typed {
 			if typedNames[field.Name] {
@@ -158,9 +159,15 @@ func FuzzParseFilename(f *testing.F) {
 				t.Fatalf("ParseTypedMediaFields(%q) = %+v for class %q", path, typed, got.Class)
 			case field.Name == AirDateField && !field.Date.IsZero() && field.Text == "":
 				dated = true
+			case field.Name == FileDateField && !field.Date.IsZero() && field.Text == "":
+				fileDated = true
+			case field.Name == FileShowYearField && field.Date.IsZero() && got.Year > 0 && field.Text == strconv.Itoa(got.Year):
 			case field.Name != EpisodeTitleField || !field.Date.IsZero() || field.Text != cleanTitle(field.Text) || field.Text == "":
 				t.Fatalf("ParseTypedMediaFields(%q) returned an out-of-contract field %+v", path, field)
 			}
+		}
+		if dated != fileDated {
+			t.Fatalf("ParseTypedMediaFields(%q) = %+v, want both dates or neither", path, typed)
 		}
 		if dated && (got.Sequence != "" || got.Index != 0 || got.IndexEnd != 0) {
 			t.Fatalf("Parse(%q) returned ordinals for a dated episode: %+v", path, got)

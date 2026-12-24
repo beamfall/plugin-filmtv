@@ -191,6 +191,15 @@ const EditionField = "edition"
 // identification fills it from the provider.
 const AirDateField = "air-date"
 
+// FileDateField and FileShowYearField are what the path itself says about an
+// episode: the date a dated episode is named for, and the year beside the
+// show's name ("BG (2003)"). Only the parser writes them, so a file can be
+// renamed without taking on a date or year from an NFO or a provider.
+const (
+	FileDateField     = "file-date"
+	FileShowYearField = "file-show-year"
+)
+
 // releaseNoise is the lower-cased set of release-name tokens that always mark
 // the end of a real title: sources, codecs and audio formats that are not
 // ordinary words. Resolutions are matched by reResolution. A hyphenated or
@@ -317,8 +326,9 @@ func (p *Parser) ParseMediaFields(path string, _ sdk.ParseProbe) []sdk.ParsedTex
 }
 
 // ParseTypedMediaFields implements sdk.TypedMediaFieldParser, which Core
-// prefers over ParseMediaFields: the same EpisodeTitleField text plus, for a
-// dated episode, its air date as the AirDateField date.
+// prefers over ParseMediaFields: the same fields plus what only naming reads
+// (FileDateField, FileShowYearField) and, for a dated episode, its air date as
+// the AirDateField date.
 func (p *Parser) ParseTypedMediaFields(path string, _ sdk.ParseProbe) []sdk.ParsedField {
 	name, ok := parseName(path)
 	if !ok {
@@ -329,7 +339,12 @@ func (p *Parser) ParseTypedMediaFields(path string, _ sdk.ParseProbe) []sdk.Pars
 		fields = append(fields, sdk.ParsedField{Name: EpisodeTitleField, Text: name.episodeTitle})
 	}
 	if name.parsed.Class == "episode" && !name.airDate.IsZero() {
-		fields = append(fields, sdk.ParsedField{Name: AirDateField, Date: name.airDate})
+		fields = append(fields,
+			sdk.ParsedField{Name: AirDateField, Date: name.airDate},
+			sdk.ParsedField{Name: FileDateField, Date: name.airDate})
+	}
+	if name.parsed.Class == "episode" && name.parsed.Year > 0 {
+		fields = append(fields, sdk.ParsedField{Name: FileShowYearField, Text: strconv.Itoa(name.parsed.Year)})
 	}
 	if name.alternateTitle != "" {
 		fields = append(fields, sdk.ParsedField{Name: AlternateTitleField, Text: name.alternateTitle})

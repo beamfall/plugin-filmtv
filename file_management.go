@@ -5,6 +5,11 @@ import sdk "github.com/beamfall/plugin-sdk"
 // filmFolderTemplate names a film in a folder of its own.
 const filmFolderTemplate = "{title}[ ({year})]/{title}[ ({year})][ - {versionLabel}][ - cd{partOrdinal}].{ext}"
 
+// showName is a show's title with the year its files carry, so that two shows
+// of one title keep separate folders. A year known only from metadata is left
+// out: it would rename every library whose files have none.
+const showName = "{rel.season-episode.season-of.title}[ ({media." + FileShowYearField + "})]"
+
 // fileManagementSpec declares the Film & TV library naming presets, companion
 // sidecars, tag writeback mappings, and disk hygiene rules.
 //
@@ -13,6 +18,8 @@ const filmFolderTemplate = "{title}[ ({year})]/{title}[ ({year})][ - {versionLab
 func fileManagementSpec() *sdk.FileManagementSpec {
 	film := func() map[string]string { return map[string]string{"class": "movie"} }
 	episode := func() map[string]string { return map[string]string{"class": "episode"} }
+	// A file named for a date stays dated, whatever number metadata gives it.
+	numbered := func() map[string]string { return map[string]string{"class": "episode", FileDateField: ""} }
 	return &sdk.FileManagementSpec{
 		StorageBacked:  true,
 		FolderUnitMode: "dedicated-media-dir",
@@ -34,9 +41,9 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				DisplayName: sdk.LocaleString{"en": "TV Clean", "fr": "Séries (épuré)"},
 				FamilyScope: "tvshows",
 				MediaClass:  "video",
-				Template:    "{rel.season-episode.season-of.title}/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - S{rel.season-episode.number|pad:2}E{media.index|pad:2}[-E{media.index-end|pad:2}][ - {media.episode-title}][ - {versionLabel}].{ext}",
+				Template:    showName + "/Season {rel.season-episode.number|pad:2}/" + showName + " - S{rel.season-episode.number|pad:2}E{media.index|pad:2}[-E{media.index-end|pad:2}][ - {media.episode-title}][ - {versionLabel}].{ext}",
 
-				AppliesWhen:  episode(),
+				AppliesWhen:  numbered(),
 				Alternatives: []string{"tv-absolute"},
 			},
 			{
@@ -44,9 +51,9 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				DisplayName: sdk.LocaleString{"en": "TV Detailed", "fr": "Séries (détaillé)"},
 				FamilyScope: "tvshows",
 				MediaClass:  "video",
-				Template:    "{rel.season-episode.season-of.title}[ - {media.network}]/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - S{rel.season-episode.number|pad:2}E{media.index|pad:2}[-E{media.index-end|pad:2}][ - {media.episode-title}][ - {versionLabel}].{ext}",
+				Template:    showName + "[ - {media.network}]/Season {rel.season-episode.number|pad:2}/" + showName + " - S{rel.season-episode.number|pad:2}E{media.index|pad:2}[-E{media.index-end|pad:2}][ - {media.episode-title}][ - {versionLabel}].{ext}",
 
-				AppliesWhen:  episode(),
+				AppliesWhen:  numbered(),
 				Alternatives: []string{"tv-absolute"},
 			},
 			{
@@ -54,17 +61,16 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				DisplayName: sdk.LocaleString{"en": "TV Absolute Numbering", "fr": "Séries (numérotation continue)"},
 				FamilyScope: "tvshows",
 				MediaClass:  "video",
-				Template:    "{rel.season-episode.season-of.title}/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - {media.index|pad:3}[-{media.index-end|pad:3}][ - {media.episode-title}][ - {versionLabel}].{ext}",
-				// An absolute-numbered episode has neither a season number of
-				// its own nor an air date.
-				AppliesWhen: map[string]string{"class": "episode", "sequence": "", AirDateField: ""},
+				Template:    showName + "/Season {rel.season-episode.number|pad:2}/" + showName + " - {media.index|pad:3}[-{media.index-end|pad:3}][ - {media.episode-title}][ - {versionLabel}].{ext}",
+				// An absolute-numbered episode has no season number of its own.
+				AppliesWhen: map[string]string{"class": "episode", "sequence": "", FileDateField: ""},
 			},
 			{
 				ID:          "tv-dated",
 				DisplayName: sdk.LocaleString{"en": "TV Dated", "fr": "Séries (daté)"},
 				FamilyScope: "tvshows",
 				MediaClass:  "video",
-				Template:    "{rel.season-episode.season-of.title}/Season {media.air-date|year}/{rel.season-episode.season-of.title} - {media.air-date|iso}[ - {media.episode-title}][ - {versionLabel}].{ext}",
+				Template:    showName + "/Season {media." + FileDateField + "|year}/" + showName + " - {media." + FileDateField + "|iso}[ - {media.episode-title}][ - {versionLabel}].{ext}",
 				AppliesWhen: episode(),
 			},
 			{

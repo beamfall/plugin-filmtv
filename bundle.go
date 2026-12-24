@@ -208,6 +208,11 @@ func Bundle() sdk.Bundle {
 			// absent for an absolute-numbered or dated episode.
 			{Name: "sequence", Type: "number",
 				Label: sdk.LocaleString{"en": "Season number", "fr": "Numéro de saison"}},
+			// What the file's own path says, for naming it.
+			{Name: FileDateField, Type: "date",
+				Label: sdk.LocaleString{"en": "Date in file name", "fr": "Date dans le nom du fichier"}},
+			{Name: FileShowYearField, Type: "text",
+				Label: sdk.LocaleString{"en": "Show year in file name", "fr": "Année de la série dans le nom du fichier"}},
 			// Production status: Returning/Ended/Canceled —
 			// display data written verbatim from TMDB's `status`.
 			{Name: "production-status", Type: "text", Filterable: true,

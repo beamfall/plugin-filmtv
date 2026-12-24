@@ -15,10 +15,14 @@ as films, and a numbered preset turned absolute episode 012 into `S01E12`.
   `tv-detailed` take it as an alternative.
 - The `sequence` Media field Core already stores is declared so a preset can
   require it to be absent.
+- `file-date` and `file-show-year` record what the file's own path says, so TV
+  names keep a dated file's date and a show's year whatever metadata reports.
 - A file no preset fits keeps its name.
 
 ## Impact
 
 Requires plugin-sdk `v0.7.15` (`Alternatives`, `AppliesWhen`). A host that does
 not select presets would name episodes with the film pattern, so Core takes this
-release together with its selection change.
+release together with its selection change. The two new fields fill on the first
+scan after the upgrade; until then a dated episode is skipped and a show year is
+not written.

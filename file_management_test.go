@@ -52,10 +52,10 @@ func storedContext(t *testing.T, rel string) (filetemplate.Context, sdk.ParsedMe
 		fields["index-end"] = strconv.Itoa(parsed.IndexEnd)
 	}
 	for _, f := range parser.ParseTypedMediaFields(path, sdk.ParseProbe{}) {
-		if f.Name == filmtv.AirDateField {
-			fields[f.Name] = f.Date.UTC().Format(time.DateOnly)
-		} else {
+		if f.Date.IsZero() {
 			fields[f.Name] = f.Text
+		} else {
+			fields[f.Name] = f.Date.UTC().Format(time.DateOnly)
 		}
 	}
 	ctx := filetemplate.Context{
@@ -102,6 +102,14 @@ func TestPresetsRenameAndRescan(t *testing.T) {
 		{"absolute range", "One Piece/One Piece - 012-013.mkv", "One Piece/Season 01/One Piece - 012-013.mkv", numbered},
 		{"absolute episode in a season folder", "One Piece/Season 2/One Piece - 63.mkv",
 			"One Piece/Season 02/One Piece - 063.mkv", numbered},
+		{"show with a year", "BG.1978.S01E01.Saga.mkv",
+			"BG (1978)/Season 01/BG (1978) - S01E01 - Saga.mkv", numbered},
+		{"show with a year in its folder", "BG (2003)/Season 1/S01E01.mkv",
+			"BG (2003)/Season 01/BG (2003) - S01E01.mkv", numbered},
+		{"absolute episode of a show with a year", "BG (2003)/Season 01/BG (2003) - 63.mkv",
+			"BG (2003)/Season 01/BG (2003) - 063.mkv", append(numbered, "tv-absolute")},
+		{"dated episode of a show with a year", "Synthetic Daily (2019) 2023 03 05 - Finale.mkv",
+			"Synthetic Daily (2019)/Season 2023/Synthetic Daily (2019) - 2023-03-05 - Finale.mkv", append(mixed, "tv-dated")},
 	} {
 		for _, id := range c.presets {
 			ctx, source := storedContext(t, c.source)
@@ -120,6 +128,31 @@ func TestPresetsRenameAndRescan(t *testing.T) {
 				t.Errorf("%s, %s: rescan = %+v, want the identity of %+v", c.name, id, renamed, source)
 			}
 		}
+	}
+}
+
+// An air date or year from an NFO or a provider describes the episode, not the
+// file. It neither turns a numbered file into a dated one, nor redates a dated
+// one, nor adds a year to a show whose files carry none.
+func TestPresetsKeepWhatTheFileSays(t *testing.T) {
+	for _, c := range []struct{ source, aired, want string }{
+		{"One Piece/One Piece - 063.mkv", "2001-02-21", "One Piece/Season 01/One Piece - 063.mkv"},
+		{"Synthetic Daily 2024-03-18.mkv", "2024-03-17", "Synthetic Daily/Season 2024/Synthetic Daily - 2024-03-18.mkv"},
+		{"Synthetic Daily 2024-01-01.mkv", "2023-12-31", "Synthetic Daily/Season 2024/Synthetic Daily - 2024-01-01.mkv"},
+		{"Breaking Bad/Season 02/Breaking Bad - S02E04.mkv", "2009-03-29", "Breaking Bad/Season 02/Breaking Bad - S02E04.mkv"},
+	} {
+		ctx, _ := storedContext(t, c.source)
+		ctx.MediaFields[filmtv.AirDateField] = c.aired
+		ctx.Year = c.aired[:4]
+		if got, ok := presetRenderer(t, "mixed-standard").Render(ctx); !ok || got.Path != c.want {
+			t.Errorf("%s aired %s: Render = %q, %v; want %q", c.source, c.aired, got.Path, ok, c.want)
+		}
+	}
+	// tv-dated names only files that carry a date.
+	numbered, _ := storedContext(t, "Breaking.Bad.S02E04.mkv")
+	numbered.MediaFields[filmtv.AirDateField] = "2009-03-29"
+	if got, ok := presetRenderer(t, "tv-dated").Render(numbered); ok {
+		t.Errorf("tv-dated named a numbered episode %q", got.Path)
 	}
 }
 
@@ -190,6 +223,16 @@ func TestFileManagementConformance(t *testing.T) {
 			WantPath: "Breaking Bad/Season 01/Breaking Bad - S01E01 - Pilot.mkv",
 		},
 		{
+			Name:     "tv-clean show year from the file",
+			PresetID: "tv-clean",
+			Context: filetemplate.Context{
+				MediaFields: map[string]string{"class": "episode", "sequence": "1", "index": "1", filmtv.FileShowYearField: "1978"},
+				Ext:         "mkv",
+				Relations:   seasonRel("BG", "1"),
+			},
+			WantPath: "BG (1978)/Season 01/BG (1978) - S01E01.mkv",
+		},
+		{
 			Name:     "tv-clean optional blocks collapse",
 			PresetID: "tv-clean",
 			Context: filetemplate.Context{
@@ -237,7 +280,7 @@ func TestFileManagementConformance(t *testing.T) {
 				Ext:  "mkv",
 				MediaFields: map[string]string{
 					"class":                  "episode",
-					filmtv.AirDateField:      "2024-03-18",
+					filmtv.FileDateField:     "2024-03-18",
 					filmtv.EpisodeTitleField: "Guest: Interview",
 				},
 				Relations: seasonRel("The Daily Show", "29"),
