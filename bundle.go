@@ -201,6 +201,9 @@ func Bundle() sdk.Bundle {
 			// ordinals instead order the files within a multipart item.
 			{Name: "index", Type: "number",
 				Label: sdk.LocaleString{"en": "Episode number", "fr": "Numéro d'épisode"}},
+			// Last episode of a multi-episode file (ParsedMedia.IndexEnd).
+			{Name: "index-end", Type: "number",
+				Label: sdk.LocaleString{"en": "Last episode number", "fr": "Numéro du dernier épisode"}},
 			// Production status: Returning/Ended/Canceled —
 			// display data written verbatim from TMDB's `status`.
 			{Name: "production-status", Type: "text", Filterable: true,

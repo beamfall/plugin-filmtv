@@ -14,7 +14,7 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				DisplayName: sdk.LocaleString{"en": "Mixed Standard", "fr": "Mixte (standard)"},
 				FamilyScope: "mixed",
 				MediaClass:  "video",
-				Template:    "[{rel.season-episode.season-of.title}/][Season {rel.season-episode.number|pad:2}/]{title}[ ({year})][ - S{rel.season-episode.number|pad:2}E{media.index|pad:2}][ - {media.air-date|iso}][ - {versionLabel}].{ext}",
+				Template:    "[{rel.season-episode.season-of.title}/][Season {rel.season-episode.number|pad:2}/]{title}[ ({year})][ - S{rel.season-episode.number|pad:2}E{media.index|pad:2}][-E{media.index-end|pad:2}][ - {media.air-date|iso}][ - {versionLabel}][ - cd{partOrdinal}].{ext}",
 				Default:     true,
 			},
 			{
@@ -22,14 +22,14 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				DisplayName: sdk.LocaleString{"en": "TV Clean", "fr": "Séries (épuré)"},
 				FamilyScope: "tvshows",
 				MediaClass:  "video",
-				Template:    "{rel.season-episode.season-of.title}/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - S{rel.season-episode.number|pad:2}E{media.index|pad:2}[ - {media.episode-title}][ - {versionLabel}].{ext}",
+				Template:    "{rel.season-episode.season-of.title}/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - S{rel.season-episode.number|pad:2}E{media.index|pad:2}[-E{media.index-end|pad:2}][ - {media.episode-title}][ - {versionLabel}].{ext}",
 			},
 			{
 				ID:          "tv-detailed",
 				DisplayName: sdk.LocaleString{"en": "TV Detailed", "fr": "Séries (détaillé)"},
 				FamilyScope: "tvshows",
 				MediaClass:  "video",
-				Template:    "{rel.season-episode.season-of.title}[ - {media.network}]/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - S{rel.season-episode.number|pad:2}E{media.index|pad:2}[ - {media.episode-title}][ - {versionLabel}].{ext}",
+				Template:    "{rel.season-episode.season-of.title}[ - {media.network}]/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - S{rel.season-episode.number|pad:2}E{media.index|pad:2}[-E{media.index-end|pad:2}][ - {media.episode-title}][ - {versionLabel}].{ext}",
 			},
 			{
 				ID:          "tv-dated",
@@ -43,14 +43,14 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				DisplayName: sdk.LocaleString{"en": "Movie Folder", "fr": "Film (dossier)"},
 				FamilyScope: "films",
 				MediaClass:  "video",
-				Template:    "{title}[ ({year})]/{title}[ ({year})][ - {versionLabel}].{ext}",
+				Template:    "{title}[ ({year})]/{title}[ ({year})][ - {versionLabel}][ - cd{partOrdinal}].{ext}",
 			},
 			{
 				ID:          "movie-flat",
 				DisplayName: sdk.LocaleString{"en": "Movie Flat", "fr": "Film (à plat)"},
 				FamilyScope: "films",
 				MediaClass:  "video",
-				Template:    "{title}[ ({year})][ - {versionLabel}].{ext}",
+				Template:    "{title}[ ({year})][ - {versionLabel}][ - cd{partOrdinal}].{ext}",
 			},
 		},
 		CompanionSidecars: []sdk.CompanionSidecarSpec{

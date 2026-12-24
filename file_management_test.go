@@ -288,3 +288,99 @@ func TestFileManagementTagWritebackMappings(t *testing.T) {
 		}
 	}
 }
+
+func presetTemplate(t *testing.T, id string) *filetemplate.Template {
+	t.Helper()
+	for _, preset := range filmtv.Bundle().FileManagement.Presets {
+		if preset.ID == id {
+			tmpl, err := filetemplate.Parse(preset.Template)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return tmpl
+		}
+	}
+	t.Fatalf("no preset %q", id)
+	return nil
+}
+
+func TestMoviePartsRoundTrip(t *testing.T) {
+	parser := filmtv.New()
+	for _, id := range []string{"mixed-standard", "movie-folder", "movie-flat"} {
+		for _, version := range []string{"", "Final Cut", "1080p"} {
+			tmpl := presetTemplate(t, id)
+			seen := make(map[string]bool)
+			for part := 1; part <= 2; part++ {
+				source := "Heat (1995) cd" + strconv.Itoa(part) + ".mkv"
+				movie, ok := parser.Parse(source, sdk.ParseProbe{})
+				if !ok || movie.Class != "movie" || movie.Index != part {
+					t.Fatalf("Parse(%q) = %+v, ok=%t", source, movie, ok)
+				}
+				path := tmpl.Render(filetemplate.Context{
+					Title:        movie.Title,
+					Year:         strconv.Itoa(movie.Year),
+					VersionLabel: version,
+					PartOrdinal:  strconv.Itoa(movie.Index),
+					Ext:          "mkv",
+				}).Path
+				if seen[path] {
+					t.Fatalf("%s: both parts rendered %q", id, path)
+				}
+				seen[path] = true
+				got, ok := parser.Parse(path, sdk.ParseProbe{})
+				if !ok || got.Class != "movie" || got.Title != "Heat" || got.Year != 1995 || got.Index != part || got.PartGroup == "" {
+					t.Fatalf("%s: Parse(%q) = %+v, ok=%t", id, path, got, ok)
+				}
+			}
+		}
+	}
+}
+
+func TestEpisodePresetsRenameAndParse(t *testing.T) {
+	parser := filmtv.New()
+	source := "Show.Name.S01E01-E02-E03.mkv"
+	episode, ok := parser.Parse(source, sdk.ParseProbe{})
+	if !ok || episode.Index != 1 || episode.IndexEnd != 3 {
+		t.Fatalf("Parse(%q) = %+v, ok=%t", source, episode, ok)
+	}
+	for _, id := range []string{"mixed-standard", "tv-clean", "tv-detailed"} {
+		for _, extra := range []map[string]string{nil, {filmtv.EpisodeTitleField: "Pilot", "network": "Syfy"}} {
+			fields := map[string]string{
+				"index":     strconv.Itoa(episode.Index),
+				"index-end": strconv.Itoa(episode.IndexEnd),
+			}
+			for name, value := range extra {
+				fields[name] = value
+			}
+			path := presetTemplate(t, id).Render(filetemplate.Context{
+				Title:       episode.Title,
+				MediaFields: fields,
+				Relations:   seasonRel(episode.Title, episode.Sequence),
+				Ext:         "mkv",
+			}).Path
+			got, ok := parser.Parse(path, sdk.ParseProbe{})
+			if !ok || got.Class != "episode" || got.Title != episode.Title || got.Sequence != "1" || got.Index != 1 || got.IndexEnd != 3 {
+				t.Fatalf("%s: Parse(%q) = %+v, ok=%t", id, path, got, ok)
+			}
+		}
+	}
+}
+
+func TestTVDatedRenameAndParse(t *testing.T) {
+	parser := filmtv.New()
+	path := presetTemplate(t, "tv-dated").Render(filetemplate.Context{
+		MediaFields: map[string]string{filmtv.AirDateField: "2024-03-18", filmtv.EpisodeTitleField: "Guest"},
+		Relations:   seasonRel("Synthetic Daily", "29"),
+		Ext:         "mkv",
+	}).Path
+	got, ok := parser.Parse(path, sdk.ParseProbe{})
+	if !ok || got.Class != "episode" || got.Title != "Synthetic Daily" {
+		t.Fatalf("Parse(%q) = %+v, ok=%t", path, got, ok)
+	}
+	for _, f := range parser.ParseTypedMediaFields(path, sdk.ParseProbe{}) {
+		if f.Name == filmtv.AirDateField && f.Date.UTC().Format(time.DateOnly) == "2024-03-18" {
+			return
+		}
+	}
+	t.Fatalf("no air date parsed from %q", path)
+}
