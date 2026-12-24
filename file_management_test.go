@@ -336,6 +336,31 @@ func TestMoviePartsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestYearlessMovieVersionRoundTrip(t *testing.T) {
+	parser := filmtv.New()
+	for _, id := range []string{"mixed-standard", "movie-folder", "movie-flat"} {
+		for _, version := range []string{"Final Cut", "Director's Cut", "Extended", "1080p"} {
+			for _, part := range []string{"", "2"} {
+				path := presetTemplate(t, id).Render(filetemplate.Context{
+					Title:        "Heat",
+					VersionLabel: version,
+					PartOrdinal:  part,
+					Ext:          "mkv",
+				}).Path
+				got, ok := parser.Parse(path, sdk.ParseProbe{})
+				if !ok || got.Class != "movie" || got.Title != "Heat" || got.VersionLabel != version {
+					t.Fatalf("%s: Parse(%q) = %+v, ok=%t", id, path, got, ok)
+				}
+			}
+		}
+	}
+	// A subtitle is not a version.
+	got, ok := parser.Parse("Spider-Man - Homecoming.mkv", sdk.ParseProbe{})
+	if !ok || got.Title != "Spider-Man - Homecoming" || got.VersionLabel != "" {
+		t.Fatalf("Parse = %+v, ok=%t", got, ok)
+	}
+}
+
 func TestEpisodePresetsRenameAndParse(t *testing.T) {
 	parser := filmtv.New()
 	source := "Show.Name.S01E01-E02-E03.mkv"

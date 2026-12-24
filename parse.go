@@ -523,6 +523,18 @@ func parseStem(path, name string) (nameParse, bool) {
 		}
 	}
 
+	// A film with no year keeps a known version after " - ", as the naming
+	// presets write it, so a rename and a fresh scan agree.
+	if !isEpisode && parsed.Year == 0 && cut == len(name) {
+		if at := strings.LastIndex(name, " - "); at > titleStart {
+			label := strings.TrimSpace(name[at+len(" - "):])
+			if yearlessVersions[strings.ReplaceAll(asciiLower(label), "’", "'")] {
+				parsed.VersionLabel = label
+				name, lower, cut = name[:at], lower[:at], at
+			}
+		}
+	}
+
 	// 3. Title-ending release noise. Only applied when neither an episode nor a
 	// year cut was already found (cut still == len(name)): a noise WORD can
 	// legitimately appear inside a real title ("Le Cercle Internal", "Extended
@@ -843,6 +855,17 @@ func latinTitleFirst(title, a, b string) (string, string) {
 // editionWords end an edition qualifier ("Director's Cut", "Limited
 // Edition", "4K Remastered").
 var editionWords = map[string]bool{"cut": true, "edition": true, "version": true, "remaster": true, "remastered": true}
+
+// yearlessVersions are the version labels read on a film with no year. With
+// no year, nothing else separates a label from a subtitle ("Spider-Man -
+// Homecoming"), so only these are taken.
+var yearlessVersions = map[string]bool{
+	"director's cut": true, "directors cut": true, "final cut": true,
+	"extended": true, "extended cut": true, "extended edition": true,
+	"theatrical": true, "theatrical cut": true, "uncut": true, "unrated": true,
+	"remastered": true, "imax": true,
+	"2160p": true, "1080p": true, "720p": true, "480p": true, "4k": true,
+}
 
 // isTitleQualifier reports whether s, the text in parentheses at the end of
 // a title, is a qualifier rather than a title: a code of up to three capital
