@@ -757,3 +757,89 @@ func TestReadEmbyDegradesMalformedLastPlayedDate(t *testing.T) {
 		t.Fatalf("ReadEmby(non-numeric RunTimeTicks) = %v; want a scan error", err)
 	}
 }
+
+func TestOpenReadOnlySeesUncheckpointedWAL(t *testing.T) {
+	path := fixtureDB(t, "wal-plex.db",
+		`PRAGMA journal_mode=WAL`,
+		`CREATE TABLE metadata_items (id INTEGER PRIMARY KEY, guid TEXT)`,
+		`CREATE TABLE media_items (id INTEGER PRIMARY KEY, metadata_item_id INTEGER, duration INTEGER)`,
+		`CREATE TABLE media_parts (id INTEGER PRIMARY KEY, media_item_id INTEGER, file TEXT)`,
+		`CREATE TABLE metadata_item_settings (guid TEXT, view_offset INTEGER, view_count INTEGER, last_viewed_at INTEGER)`,
+	)
+	// Write a row while holding a connection so it stays in -wal without checkpointing.
+	writer, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Close() }()
+	for _, stmt := range []string{
+		`INSERT INTO metadata_items VALUES (1, 'plex://movie/1')`,
+		`INSERT INTO media_items VALUES (1, 1, 120000)`,
+		`INSERT INTO media_parts VALUES (1, 1, '/wal-movie.mkv')`,
+		`INSERT INTO metadata_item_settings VALUES ('plex://movie/1', 5000, 1, 1700000000)`,
+	} {
+		if _, err := writer.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := ReadPlexContext(t.Context(), path)
+	if err != nil {
+		t.Fatalf("ReadPlexContext: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Path != "/wal-movie.mkv" {
+		t.Fatalf("rows = %#v, want /wal-movie.mkv from WAL", rows)
+	}
+}
+
+func TestOpenReadOnlyWALCopyInReadOnlyFolder(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "copy.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{"PRAGMA journal_mode=WAL", "CREATE TABLE t (n INTEGER)", "INSERT INTO t VALUES (7)"} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	ro, err := openReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ro.Close() }()
+	var n int
+	if err := ro.QueryRow("SELECT n FROM t").Scan(&n); err != nil || n != 7 {
+		t.Fatalf("n = %d, err = %v", n, err)
+	}
+}
+
+func TestStreamPlexWatchRowsStopsOnVisitorError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plex.db")
+	execFixture(t, path,
+		`CREATE TABLE media_parts (file TEXT, media_item_id INT)`,
+		`CREATE TABLE media_items (id INT, duration INT, metadata_item_id INT)`,
+		`CREATE TABLE metadata_items (id INT, guid TEXT)`,
+		`CREATE TABLE metadata_item_settings (guid TEXT, view_offset INT, view_count INT, last_viewed_at INT)`,
+		`INSERT INTO media_parts VALUES ('/a.mkv', 1), ('/b.mkv', 1)`,
+		`INSERT INTO media_items VALUES (1, 1000, 1)`,
+		`INSERT INTO metadata_items VALUES (1, 'g')`,
+		`INSERT INTO metadata_item_settings VALUES ('g', 500, 0, 0)`,
+	)
+	stop := errors.New("stop")
+	visited := 0
+	err := StreamPlexWatchRows(t.Context(), path, func(WatchRow) error {
+		visited++
+		return stop
+	})
+	if !errors.Is(err, stop) || visited != 1 {
+		t.Fatalf("visited = %d, err = %v", visited, err)
+	}
+}

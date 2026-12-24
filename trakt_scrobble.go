@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	scrobble "github.com/beamfall/plugin-sdk/scrobble"
 )
@@ -22,7 +25,31 @@ const (
 	SchemeTVDB           string           = "tvdb"
 
 	defaultTraktBaseURL = "https://api.trakt.tv"
+	traktUserAgent      = "Beamfall-FilmTV/0.1.4"
+	traktBodyLimit      = 1 << 16
 )
+
+var (
+	ErrTraktRateLimited  = errors.New("scrobble trakt: rate limited")
+	ErrTraktUnauthorized = errors.New("scrobble trakt: unauthorized")
+	ErrTraktNotFound     = errors.New("scrobble trakt: not found")
+	ErrTraktServer       = errors.New("scrobble trakt: server error")
+)
+
+// TraktRateLimitedError is returned on HTTP 429 from Trakt, carrying the parsed
+// Retry-After delay when present.
+type TraktRateLimitedError struct {
+	RetryAfter time.Duration
+}
+
+func (e *TraktRateLimitedError) Error() string {
+	if e.RetryAfter > 0 {
+		return fmt.Sprintf("scrobble %s: endpoint returned status %d, retry after %s", ScrobbleServiceTrakt, http.StatusTooManyRequests, e.RetryAfter)
+	}
+	return fmt.Sprintf("scrobble %s: endpoint returned status %d", ScrobbleServiceTrakt, http.StatusTooManyRequests)
+}
+
+func (e *TraktRateLimitedError) Unwrap() error { return ErrTraktRateLimited }
 
 // drainClose reads and closes a response body so the connection can be reused,
 // bounding the read so a hostile/huge error body cannot exhaust memory.
@@ -56,6 +83,13 @@ func NewTraktAdapter(client scrobble.Doer, baseURL, clientID string) *TraktAdapt
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = defaultTraktBaseURL
 	}
+	// Do not forward the API key or OAuth token to a redirect target.
+	// Custom Doers own their redirect policy.
+	if c, ok := client.(*http.Client); ok {
+		local := *c
+		local.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &local
+	}
 	return &TraktAdapter{client: client, baseURL: strings.TrimRight(baseURL, "/"), clientID: clientID}
 }
 
@@ -80,22 +114,34 @@ func (a *TraktAdapter) DeclaredEndpoints() []string {
 // fires once on the watched transition, so a single history POST is the correct
 // minimal submission. An indexed target hint posts as a Trakt episode.
 func (a *TraktAdapter) Submit(ctx context.Context, s scrobble.Scrobble) error {
+	if err := validateTraktBaseURL(a.baseURL); err != nil {
+		return err
+	}
+	if strings.TrimSpace(a.clientID) == "" {
+		return fmt.Errorf("scrobble %s: empty client ID", ScrobbleServiceTrakt)
+	}
+	val := strings.TrimSpace(s.Identity.Value)
+	if val == "" {
+		return fmt.Errorf("scrobble %s: empty identity value for scheme %q", ScrobbleServiceTrakt, s.Identity.Scheme)
+	}
 	ids := map[string]any{}
 	switch s.Identity.Scheme {
 	case SchemeIMDB:
-		ids["imdb"] = s.Identity.Value
+		ids["imdb"] = val
 	case SchemeTVDB:
-		if n, err := strconv.Atoi(s.Identity.Value); err == nil {
-			ids["tvdb"] = n
-		} else {
-			ids["tvdb"] = s.Identity.Value
+		n, err := strconv.Atoi(val)
+		if err != nil || n <= 0 {
+			return fmt.Errorf("scrobble %s: invalid %s id %q", ScrobbleServiceTrakt, SchemeTVDB, val)
 		}
-	default: // SchemeTMDB
-		if n, err := strconv.Atoi(s.Identity.Value); err == nil {
-			ids["tmdb"] = n
-		} else {
-			ids["tmdb"] = s.Identity.Value
+		ids["tvdb"] = n
+	case SchemeTMDB:
+		n, err := strconv.Atoi(val)
+		if err != nil || n <= 0 {
+			return fmt.Errorf("scrobble %s: invalid %s id %q", ScrobbleServiceTrakt, SchemeTMDB, val)
 		}
+		ids["tmdb"] = n
+	default:
+		return fmt.Errorf("scrobble %s: unsupported identity scheme %q", ScrobbleServiceTrakt, s.Identity.Scheme)
 	}
 	item := map[string]any{"ids": ids}
 	if !s.Event.WatchedAt.IsZero() {
@@ -117,6 +163,7 @@ func (a *TraktAdapter) Submit(ctx context.Context, s scrobble.Scrobble) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", traktUserAgent)
 	req.Header.Set("trakt-api-version", "2")
 	req.Header.Set("trakt-api-key", a.clientID)
 	req.Header.Set("Authorization", "Bearer "+s.Secret)
@@ -126,7 +173,78 @@ func (a *TraktAdapter) Submit(ctx context.Context, s scrobble.Scrobble) error {
 	}
 	defer drainClose(resp)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return traktStatusError(resp)
+	}
+	return traktEnvelopeError(resp)
+}
+
+func traktStatusError(resp *http.Response) error {
+	switch {
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return &TraktRateLimitedError{RetryAfter: traktRetryAfter(resp.Header, time.Now())}
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return fmt.Errorf("%w: status %d", ErrTraktUnauthorized, resp.StatusCode)
+	case resp.StatusCode == http.StatusNotFound:
+		return fmt.Errorf("%w: status %d", ErrTraktNotFound, resp.StatusCode)
+	case resp.StatusCode >= 500 && resp.StatusCode <= 599:
+		return fmt.Errorf("%w: status %d", ErrTraktServer, resp.StatusCode)
+	default:
 		return fmt.Errorf("scrobble %s: endpoint returned status %d", ScrobbleServiceTrakt, resp.StatusCode)
+	}
+}
+
+func traktRetryAfter(h http.Header, now time.Time) time.Duration {
+	v := strings.TrimSpace(h.Get("Retry-After"))
+	if v == "" {
+		return 0
+	}
+	if secs, err := strconv.ParseInt(v, 10, 64); err == nil {
+		if secs < 0 {
+			return 0
+		}
+		if secs > math.MaxInt64/int64(time.Second) {
+			return time.Duration(math.MaxInt64)
+		}
+		return time.Duration(secs) * time.Second
+	}
+	if when, err := http.ParseTime(v); err == nil {
+		if d := when.Sub(now); d > 0 {
+			return d
+		}
+	}
+	return 0
+}
+
+type traktSyncResponse struct {
+	NotFound struct {
+		Movies   []json.RawMessage `json:"movies"`
+		Shows    []json.RawMessage `json:"shows"`
+		Seasons  []json.RawMessage `json:"seasons"`
+		Episodes []json.RawMessage `json:"episodes"`
+	} `json:"not_found"`
+}
+
+func traktEnvelopeError(resp *http.Response) error {
+	if resp.Body == nil {
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, traktBodyLimit+1))
+	if err != nil {
+		return fmt.Errorf("scrobble %s: could not read response body", ScrobbleServiceTrakt)
+	}
+	if len(body) > traktBodyLimit {
+		return fmt.Errorf("scrobble %s: response body exceeded %d bytes", ScrobbleServiceTrakt, traktBodyLimit)
+	}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return nil
+	}
+	var parsed traktSyncResponse
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return fmt.Errorf("scrobble %s: malformed response body", ScrobbleServiceTrakt)
+	}
+	nf := parsed.NotFound
+	if len(nf.Movies) > 0 || len(nf.Shows) > 0 || len(nf.Seasons) > 0 || len(nf.Episodes) > 0 {
+		return fmt.Errorf("%w: item reported in not_found", ErrTraktNotFound)
 	}
 	return nil
 }
@@ -135,32 +253,44 @@ func (a *TraktAdapter) Submit(ctx context.Context, s scrobble.Scrobble) error {
 // URL fails validation. The message is fixed and never echoes the raw input,
 // which could carry embedded credentials or query material an operator
 // pasted into the config.
-var errTraktBaseURLInvalid = errors.New("scrobble trakt adapter: base url must be an absolute http(s) url with a host and no embedded credentials")
+var errTraktBaseURLInvalid = errors.New("scrobble trakt adapter: base url must be an absolute https url (or http on loopback) with a host and no embedded credentials")
+
+func isTraktLoopbackHost(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	return strings.EqualFold(host, "localhost") || (err == nil && ip.IsLoopback())
+}
 
 // validateTraktBaseURL parses and validates the configured/default Trakt API
-// origin at factory load: it must be an absolute http(s) URL with a
-// non-empty host and no userinfo (embedded credentials).
+// origin at factory load: it must be an absolute https URL (or http only for
+// loopback hosts) with a non-empty host and no userinfo (embedded credentials).
 func validateTraktBaseURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return errTraktBaseURLInvalid
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
+	if u.Hostname() == "" || u.User != nil {
 		return errTraktBaseURLInvalid
 	}
-	if u.Host == "" {
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		if !isTraktLoopbackHost(u.Hostname()) {
+			return errTraktBaseURLInvalid
+		}
+		return nil
+	default:
 		return errTraktBaseURLInvalid
 	}
-	if u.User != nil {
-		return errTraktBaseURLInvalid
-	}
-	return nil
 }
 
 // TraktScrobbleFactory builds a TraktAdapter from operator config.
 func TraktScrobbleFactory(client scrobble.Doer, cfg scrobble.AdapterConfig, secrets scrobble.SecretSource) (scrobble.Adapter, error) {
 	if client == nil {
 		return nil, fmt.Errorf("scrobble trakt adapter: nil client")
+	}
+	if secrets == nil {
+		return nil, fmt.Errorf("scrobble trakt adapter: nil secret source")
 	}
 	baseURL := strings.TrimSpace(cfg.BaseURL)
 	if baseURL == "" {
@@ -172,6 +302,9 @@ func TraktScrobbleFactory(client scrobble.Doer, cfg scrobble.AdapterConfig, secr
 	clientID, err := secrets.Secret(cfg.ClientIDRef)
 	if err != nil {
 		return nil, fmt.Errorf("scrobble trakt adapter: client id: %w", err)
+	}
+	if strings.TrimSpace(clientID) == "" {
+		return nil, fmt.Errorf("scrobble trakt adapter: client id: resolved empty for ref %q", cfg.ClientIDRef)
 	}
 	return NewTraktAdapter(client, baseURL, clientID), nil
 }

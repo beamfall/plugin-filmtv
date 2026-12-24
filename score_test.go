@@ -421,3 +421,21 @@ func TestOriginCountriesAndSeasonCount(t *testing.T) {
 		t.Errorf("US file vs GB origin with year = %.4f, want below the bar", got)
 	}
 }
+
+func TestContradictingRegionCodesBelowAutoApply(t *testing.T) {
+	scorer := filmtv.NewScorer()
+	const title = "Who Wants to Be a Millionaire"
+	for _, file := range []string{" US", " (US)", ".USA"} {
+		parsed := sdk.ParsedMedia{Title: title + file, Year: 1999, Class: "episode", Sequence: "1", Index: 1}
+		for _, suffix := range []string{" UK", " (UK)", "-GB", " Live (UK)"} {
+			cand := sdk.Candidate{Title: title + suffix, Year: 1999, Sequence: 1, Index: 1}
+			if got := scorer.Score(cand, parsed); got >= filmtv.AutoApplyThreshold {
+				t.Errorf("Score(%q vs %q) = %.4f, want below auto-apply", parsed.Title, cand.Title, got)
+			}
+		}
+		cand := sdk.Candidate{Title: title + " USA", Year: 1999, Sequence: 1, Index: 1}
+		if got := scorer.Score(cand, parsed); got != 1 {
+			t.Errorf("Score(%q vs %q) = %.4f, want exact alias match", parsed.Title, cand.Title, got)
+		}
+	}
+}

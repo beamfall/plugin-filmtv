@@ -246,13 +246,18 @@ func ReadEmbyByUser(ctx context.Context, path string, options ReadOptions) (map[
 			}
 		}
 	}
-	if options.Favorites && schema.modern {
+	favorites := options.Favorites && schema.modern
+	if favorites {
 		tables, err := readTableColumns(ctx, db, "emby", "UserDatas")
 		if err != nil {
 			return nil, nil, err
 		}
 		if err := requireColumns(tables, errEmbyUnknown, emby410FavoriteColumns); err != nil {
-			return nil, nil, err
+			// A watch-state read keeps working without the column.
+			if !options.WatchState {
+				return nil, nil, err
+			}
+			favorites = false
 		}
 	}
 	users := make(map[string][]UserItem, len(names))
@@ -269,7 +274,7 @@ func ReadEmbyByUser(ctx context.Context, path string, options ReadOptions) (map[
 			return nil, nil, err
 		}
 	}
-	if options.Favorites && schema.modern {
+	if favorites {
 		if err := addEmbyFavorites(ctx, db, names, users); err != nil {
 			return nil, nil, err
 		}

@@ -293,8 +293,16 @@ func titleScore(parsed sdk.ParsedMedia, candTitle string, origin []string) (scor
 		return 1, true
 	}
 	if parsed.Class == "episode" {
-		aBase, aRegion := splitRegion(parsed.Title, true)
-		bBase, bRegion := splitRegion(candTitle, false)
+		aBase, aRegion := splitRegion(parsed.Title)
+		bBase, bRegion := splitRegion(candTitle)
+		// Even slightly different base titles can clear the threshold on
+		// token overlap and year. Resolve explicit conflicts before fallback.
+		if aRegion != "" && bRegion != "" && aRegion != bRegion {
+			if aBase == bBase {
+				return originMismatchScore, false
+			}
+			return 0, false
+		}
 		if aBase == bBase {
 			switch {
 			case aRegion == bRegion:
@@ -307,7 +315,7 @@ func titleScore(parsed sdk.ParsedMedia, candTitle string, origin []string) (scor
 					return 1, true
 				}
 				return originMismatchScore, false
-			case aRegion == "" || bRegion == "":
+			default:
 				return regionFoldScore, false
 			}
 		}
@@ -370,18 +378,18 @@ var regionAliases = map[string]string{
 
 // splitRegion splits a title into its normalized base and a trailing country
 // qualifier, or returns the normalized title and "" when it carries none. A
-// qualifier is a parenthesised alias ("The Office (US)"); with bareCaps, as a
-// filename writes it, also a bare all-capitals one ("The.Traitors.UK"). A
+// qualifier is a parenthesised alias ("The Office (US)") or a bare
+// all-capitals one ("The.Traitors.UK") on either side of the match. A
 // lower-case word is never one: "This Is Us" ends on a word, not a country.
 // A title that is only the qualifier keeps it.
-func splitRegion(title string, bareCaps bool) (string, string) {
+func splitRegion(title string) (string, string) {
 	title = strings.TrimSpace(title)
 	cut, token := -1, ""
 	if strings.HasSuffix(title, ")") {
 		if open := strings.LastIndexByte(title, '('); open >= 0 {
 			cut, token = open, strings.TrimSpace(title[open+1:len(title)-1])
 		}
-	} else if bareCaps {
+	} else {
 		if sep := strings.LastIndexAny(title, " ._-"); sep >= 0 && title[sep+1:] == strings.ToUpper(title[sep+1:]) {
 			cut, token = sep, title[sep+1:]
 		}

@@ -189,13 +189,13 @@ func readJellyfinUserItems(ctx context.Context, db *sql.DB, options ReadOptions)
 // members are skipped.
 func readJellyfinCollections(ctx context.Context, db *sql.DB) ([]CollectionMember, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT b.Path, bs.Name, lc.SortOrder
+		SELECT b.Path, bs.Name, COALESCE(lc.SortOrder, 0)
 		FROM LinkedChildren lc
 		JOIN BaseItems bs ON bs.Id = lc.ParentId
 		JOIN BaseItems b ON b.Id = lc.ChildId
 		WHERE bs.Type = ? AND bs.Name IS NOT NULL AND bs.Name <> ''
 		  AND b.Path IS NOT NULL AND b.Path <> '' AND COALESCE(b.IsFolder, 0) = 0
-		ORDER BY b.Path COLLATE BINARY, bs.Id COLLATE BINARY, lc.SortOrder`, jellyfinBoxSetType)
+		ORDER BY b.Path COLLATE BINARY, bs.Id COLLATE BINARY, COALESCE(lc.SortOrder, 0)`, jellyfinBoxSetType)
 	if err != nil {
 		return nil, fmt.Errorf("query jellyfin collections: %w", err)
 	}

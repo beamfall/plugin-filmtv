@@ -256,3 +256,23 @@ func TestReadJellyfinByUserSchemaErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestReadJellyfinNullSortOrderDefaultsToZero(t *testing.T) {
+	path := fixtureDB(t, "jellyfin-null-sort.db",
+		`CREATE TABLE Users (Id TEXT PRIMARY KEY, Username TEXT)`,
+		`CREATE TABLE BaseItems (Id TEXT PRIMARY KEY, Path TEXT, IsFolder INTEGER, RunTimeTicks INTEGER, Type TEXT, Name TEXT)`,
+		`CREATE TABLE UserData (ItemId TEXT, UserId TEXT, CustomDataKey TEXT, Played INTEGER, PlaybackPositionTicks INTEGER, LastPlayedDate TEXT, Rating REAL, IsFavorite INTEGER)`,
+		`CREATE TABLE LinkedChildren (ParentId TEXT, SortOrder INTEGER, ChildId TEXT)`,
+		`INSERT INTO Users VALUES ('u1', 'Alice')`,
+		`INSERT INTO BaseItems VALUES ('bs1', NULL, 1, NULL, '`+jellyfinBoxSetType+`', 'Set')`,
+		`INSERT INTO BaseItems VALUES ('m1', '/a.mkv', 0, NULL, 'Movie', 'A')`,
+		`INSERT INTO LinkedChildren VALUES ('bs1', NULL, 'm1')`,
+	)
+	_, members, err := ReadJellyfinByUser(t.Context(), path, ReadOptions{Collections: true})
+	if err != nil {
+		t.Fatalf("ReadJellyfinByUser: %v", err)
+	}
+	if len(members) != 1 || members[0].Position != 0 || members[0].Path != "/a.mkv" {
+		t.Fatalf("members = %#v, want /a.mkv at position 0", members)
+	}
+}

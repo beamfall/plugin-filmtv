@@ -3,6 +3,7 @@ package filmtv
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -237,4 +238,114 @@ func TestTraktAdapterPostsEpisodesUnderEpisodesKey(t *testing.T) {
 			t.Errorf("%s: ids = %v, want tvdb 4458", tc.hint, ids)
 		}
 	}
+}
+
+type doerFunc func(*http.Request) (*http.Response, error)
+
+func (f doerFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestTraktAdapterP1Hardening(t *testing.T) {
+	t.Run("redirect is not followed", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/sync/history" {
+				t.Error("unexpected redirected request")
+				return
+			}
+			http.Redirect(w, r, "/other", http.StatusTemporaryRedirect)
+		}))
+		defer srv.Close()
+		client := srv.Client()
+		a := NewTraktAdapter(client, srv.URL, "cid")
+		err := a.Submit(context.Background(), scrobble.Scrobble{
+			Identity: scrobble.ExternalID{Scheme: SchemeTMDB, Value: "42"}, Secret: "tok",
+		})
+		if err == nil || client.CheckRedirect != nil {
+			t.Fatal("expected redirect error and unchanged caller client")
+		}
+	})
+	t.Run("rejects non-numeric and unsupported ids", func(t *testing.T) {
+		a := NewTraktAdapter(doerFunc(func(*http.Request) (*http.Response, error) {
+			t.Fatal("unexpected HTTP call for invalid identity")
+			return nil, nil
+		}), "https://api.trakt.tv", "cid")
+		for _, id := range []scrobble.ExternalID{
+			{Scheme: SchemeTMDB, Value: "abc"},
+			{Scheme: SchemeTMDB, Value: "0"},
+			{Scheme: SchemeTVDB, Value: "-5"},
+			{Scheme: "anilist", Value: "123"},
+			{Scheme: SchemeIMDB, Value: ""},
+		} {
+			if err := a.Submit(context.Background(), scrobble.Scrobble{Identity: id, Secret: "tok"}); err == nil {
+				t.Errorf("Submit(%+v) = nil, want error", id)
+			}
+		}
+	})
+
+	t.Run("sets User-Agent and parses 2xx not_found", func(t *testing.T) {
+		var gotUA string
+		a := NewTraktAdapter(doerFunc(func(r *http.Request) (*http.Response, error) {
+			gotUA = r.Header.Get("User-Agent")
+			return &http.Response{
+				StatusCode: http.StatusCreated,
+				Body:       io.NopCloser(strings.NewReader(`{"added":{"movies":0},"not_found":{"movies":[{"ids":{"tmdb":42}}]}}`)),
+			}, nil
+		}), "https://api.trakt.tv", "cid")
+		err := a.Submit(context.Background(), scrobble.Scrobble{
+			Identity: scrobble.ExternalID{Scheme: SchemeTMDB, Value: "42"},
+			Secret:   "tok",
+		})
+		if !errors.Is(err, ErrTraktNotFound) {
+			t.Fatalf("Submit 2xx not_found err = %v, want ErrTraktNotFound", err)
+		}
+		if gotUA == "" {
+			t.Error("User-Agent header was empty")
+		}
+	})
+
+	t.Run("classifies 429 401 404 5xx", func(t *testing.T) {
+		cases := []struct {
+			status  int
+			headers http.Header
+			wantErr error
+		}{
+			{http.StatusTooManyRequests, http.Header{"Retry-After": []string{"15"}}, ErrTraktRateLimited},
+			{http.StatusUnauthorized, nil, ErrTraktUnauthorized},
+			{http.StatusNotFound, nil, ErrTraktNotFound},
+			{http.StatusBadGateway, nil, ErrTraktServer},
+		}
+		for _, tc := range cases {
+			a := NewTraktAdapter(doerFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: tc.status, Header: tc.headers, Body: http.NoBody}, nil
+			}), "https://api.trakt.tv", "cid")
+			err := a.Submit(context.Background(), scrobble.Scrobble{
+				Identity: scrobble.ExternalID{Scheme: SchemeTMDB, Value: "42"},
+				Secret:   "tok",
+			})
+			if !errors.Is(err, tc.wantErr) {
+				t.Errorf("status %d err = %v, want %v", tc.status, err, tc.wantErr)
+			}
+			if tc.status == http.StatusTooManyRequests {
+				var rl *TraktRateLimitedError
+				if !errors.As(err, &rl) || rl.RetryAfter != 15*time.Second {
+					t.Errorf("429 RetryAfter = %+v, want 15s", rl)
+				}
+			}
+		}
+	})
+
+	t.Run("factory requires HTTPS off-loopback and guards nil secrets or empty clientID", func(t *testing.T) {
+		client := doerFunc(func(*http.Request) (*http.Response, error) { return nil, nil })
+		if _, err := TraktScrobbleFactory(client, scrobble.AdapterConfig{BaseURL: "http://api.trakt.tv", ClientIDRef: "ref"}, stubSecretSource{secret: "cid"}); err == nil {
+			t.Error("expected error for off-loopback http://")
+		}
+		if _, err := TraktScrobbleFactory(client, scrobble.AdapterConfig{BaseURL: "http://127.0.0.1:8080", ClientIDRef: "ref"}, stubSecretSource{secret: "cid"}); err != nil {
+			t.Errorf("loopback http://127.0.0.1 unexpected error: %v", err)
+		}
+		if _, err := TraktScrobbleFactory(client, scrobble.AdapterConfig{ClientIDRef: "ref"}, nil); err == nil {
+			t.Error("expected error for nil secret source")
+		}
+		if _, err := TraktScrobbleFactory(client, scrobble.AdapterConfig{ClientIDRef: "ref"}, stubSecretSource{secret: "  "}); err == nil {
+			t.Error("expected error for empty clientID")
+		}
+	})
 }

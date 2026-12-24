@@ -184,6 +184,44 @@ func seedPlexWatchDatabase(t *testing.T) string {
 	return path
 }
 
+func TestPlexSharedGUIDResumeAndAccountlessCollections(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plex.db")
+	schema, err := os.ReadFile("internal/foreignimport/testdata/plex-accounts.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedFilmTVDatabase(t, path, []string{string(schema),
+		`DELETE FROM metadata_item_settings WHERE account_id = 99`,
+		`INSERT INTO media_parts VALUES (7, 1, '/movie.mkv')`,
+	})
+	source := newPlexSource(path, nil)
+	accounts, err := source.ItemsBySourceUser(t.Context())
+	if err != nil || watchItems(accounts["Alice#1"]) != 3 || watchItems(accounts["Bob#2"]) != 3 {
+		t.Fatalf("duplicate parts multiplied account settings: Alice=%d Bob=%d err=%v", len(accounts["Alice#1"]), len(accounts["Bob#2"]), err)
+	}
+	var resumed []sdk.ForeignItem
+	err = source.Stream(t.Context(), "1", func(_ context.Context, page []sdk.ForeignItem, checkpoint string) error {
+		if checkpoint != "3" {
+			t.Errorf("checkpoint = %q, want 3", checkpoint)
+		}
+		resumed = append(resumed, page...)
+		return nil
+	})
+	if err != nil || len(resumed) != 2 || resumed[0].Path != "/part2.mkv" || resumed[1].Path != "/version.mkv" {
+		t.Fatalf("resume = %+v, %v", resumed, err)
+	}
+	for _, item := range resumed {
+		if item.WatchState.PositionSeconds != 12 || item.WatchState.Watched {
+			t.Fatalf("expected latest account's intact resume: %+v", item)
+		}
+	}
+	seedFilmTVDatabase(t, path, []string{`DELETE FROM accounts`, `DELETE FROM media_parts WHERE id = 7`})
+	got, err := newPlexSource(path, []string{sdk.CategoryCollections}).ItemsBySourceUser(t.Context())
+	if err != nil || len(got) != 1 || len(got["#"]) != 7 || got["#"][0].CollectionMember.Name != "Weekend" {
+		t.Fatalf("accountless collections = %+v, %v", got, err)
+	}
+}
+
 func TestPlexSourceItemsBySourceUser(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "plex.db")
 	schema, err := os.ReadFile("internal/foreignimport/testdata/plex-accounts.sql")
@@ -264,9 +302,9 @@ func TestPlexSourceItemsBySourceUser(t *testing.T) {
 					t.Errorf("categories = %v, want %v", got, test.categories)
 				}
 				legacy, err := test.source.Items(context.Background()) //nolint:staticcheck // deliberate SDK 0.x compatibility assertion
-				// The aggregate reader sees three watch settings for each of the three file paths.
-				if err != nil || len(legacy) != 9 {
-					t.Fatalf("compatibility Items returned %d items, error %v, want 9 watch-state items", len(legacy), err)
+				// The compatibility reader collapses three settings to one per path.
+				if err != nil || len(legacy) != 3 {
+					t.Fatalf("compatibility Items returned %d items, error %v, want 3 watch-state items", len(legacy), err)
 				}
 				for _, item := range legacy {
 					if !item.WatchState.Present || !reflect.DeepEqual(item, sdk.ForeignItem{Path: item.Path, WatchState: item.WatchState}) {
@@ -452,6 +490,7 @@ func TestJellyfinAndEmbySourcesItemsBySourceUser(t *testing.T) {
 		DurationSeconds: 90, OccurredAt: time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)}}
 	jellyfinMember := sdk.ForeignItem{Path: "/b.mkv", CollectionMember: sdk.CollectionMember{Present: true, Name: "Set", Position: 3}}
 	embyMember := sdk.ForeignItem{Path: "/b.mkv", CollectionMember: sdk.CollectionMember{Present: true, Name: "Set"}}
+	embyFav := sdk.ForeignItem{Path: "/b.mkv", Favorite: true}
 	all := []string{sdk.CategoryWatchState, sdk.CategoryRatings, sdk.CategoryCollections}
 	embyAll := []string{sdk.CategoryWatchState, sdk.CategoryCollections}
 	for _, test := range []struct {
@@ -476,14 +515,14 @@ func TestJellyfinAndEmbySourcesItemsBySourceUser(t *testing.T) {
 				"owner#U1": {watched}, "idle#U2": nil,
 			}},
 		{name: "emby legacy factory", source: NewEmbySource(embyPath), categories: embyAll,
-			want: map[string][]sdk.ForeignItem{"#1": {watched}}},
+			want: map[string][]sdk.ForeignItem{"#1": {watched, embyFav}}},
 		{name: "emby all", source: NewEmbySourceForCategories(embyPath, all), categories: embyAll, want: map[string][]sdk.ForeignItem{
-			"#1": {watched, embyMember},
+			"#1": {watched, embyFav, embyMember},
 		}},
 		{name: "emby collections", source: NewEmbySourceForCategories(embyPath, []string{sdk.CategoryCollections}),
 			categories: []string{sdk.CategoryCollections}, want: map[string][]sdk.ForeignItem{"#1": {embyMember}}},
 		{name: "emby collections with user", source: NewEmbySourceForCategories(embyPath, []string{sdk.CategoryWatchState, sdk.CategoryCollections}),
-			categories: embyAll, want: map[string][]sdk.ForeignItem{"#1": {watched, embyMember}}},
+			categories: embyAll, want: map[string][]sdk.ForeignItem{"#1": {watched, embyFav, embyMember}}},
 		{name: "emby ratings unsupported", source: NewEmbySourceForCategories(embyPath, []string{sdk.CategoryRatings}),
 			categories: []string{}, want: map[string][]sdk.ForeignItem{"#1": nil}},
 	} {
@@ -505,4 +544,31 @@ func TestJellyfinAndEmbySourcesItemsBySourceUser(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestEmbySourceFavoritesGatedOnWatchState(t *testing.T) {
+	dir := t.TempDir()
+	embyPath := filepath.Join(dir, "library.db")
+	seedFilmTVDatabase(t, embyPath, []string{
+		`CREATE TABLE MediaItems (Id INTEGER PRIMARY KEY, type INT, ParentId INT, Path TEXT, Name TEXT, RunTimeTicks INTEGER, UserDataKeyId INT)`,
+		`CREATE TABLE UserDatas (UserDataKeyId INT, userId INT, rating REAL, played INT, playCount INT, isFavorite INT, playbackPositionTicks INTEGER, LastPlayedDateInt INT)`,
+		`INSERT INTO MediaItems (Id, type, Path, Name, RunTimeTicks, UserDataKeyId) VALUES (1, 5, '/fav.mkv', 'Fav', 900000000, 10)`,
+		`INSERT INTO UserDatas VALUES (10, 1, NULL, 0, 0, 1, 0, NULL)`,
+	})
+	got, err := requireSourceUserItems(t, NewEmbySourceForCategories(embyPath, []string{sdk.CategoryWatchState})).ItemsBySourceUser(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got["#1"]) != 1 || !got["#1"][0].Favorite || got["#1"][0].Path != "/fav.mkv" {
+		t.Fatalf("Emby favorites = %#v, want /fav.mkv Favorite=true", got)
+	}
+}
+
+func watchItems(items []sdk.ForeignItem) (n int) {
+	for _, item := range items {
+		if !item.CollectionMember.Present {
+			n++
+		}
+	}
+	return n
 }

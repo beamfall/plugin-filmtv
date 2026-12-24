@@ -283,3 +283,41 @@ func TestParseNFODocumentDropsNonFiniteNumbers(t *testing.T) {
 		}
 	}
 }
+
+func TestParseNFODocumentDepthAndEndTagMatching(t *testing.T) {
+	// Stray </wrong> inside <plot> must not close <plot> before </movie>.
+	doc := `<movie><title>Keep</title><plot>open</wrong></movie>`
+	entries, err := ParseNFODocument(strings.NewReader(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries[0].Title != "Keep" {
+		t.Errorf("Title = %q, want Keep", entries[0].Title)
+	}
+
+	// Depth > maxNFODepth stops cleanly and marks the entry Partial.
+	deep := strings.Repeat("<a>", maxNFODepth+5) + strings.Repeat("</a>", maxNFODepth+5)
+	deepEntries, err := ParseNFODocument(strings.NewReader(deep))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(deepEntries) != 1 || !deepEntries[0].Partial {
+		t.Errorf("expected 1 Partial entry on depth cap, got %+v", deepEntries)
+	}
+}
+
+func TestParseNFODocumentMarksMismatchedTagsPartial(t *testing.T) {
+	for doc, partial := range map[string]bool{
+		"<movie><title>Kept</title><actor><name>A</name></movie>":           true,
+		"<movie><title>Kept</title></stray></movie>":                        true,
+		"<movie><title>Kept</title></movie></stray>":                        true,
+		"<movie><plot>one<br>two</plot></movie>":                            false,
+		"<movie><plot>one<br/>two</plot></movie>":                           false,
+		"<movie><title>Kept</title></movie>\nhttps://example.test/?a=1&b=2": false,
+	} {
+		entries, err := ParseNFODocument(strings.NewReader(doc))
+		if err != nil || len(entries) != 1 || entries[0].Partial != partial {
+			t.Errorf("%q: entries = %+v, err = %v, want Partial %v", doc, entries, err, partial)
+		}
+	}
+}

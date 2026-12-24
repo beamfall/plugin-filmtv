@@ -407,6 +407,9 @@ func TestSelectCertification(t *testing.T) {
 		policy bool
 	}{
 		"Rated PG-13":                {"PG-13", true},
+		"PG / R":                     {"R", true},
+		"US:PG / US:RATED R":         {"R", true},
+		"R / US:PG":                  {"PG", true},
 		"US:R / UK:15":               {"R", true},
 		"CA:PG / US:R":               {"R", true},
 		"CA:PG / R":                  {"R", true},
@@ -507,9 +510,9 @@ func TestNFOLookupErrorIsUnreadable(t *testing.T) {
 	root := t.TempDir()
 	media := filepath.Join(root, "Film", "Film.mkv")
 	writeNFO(t, media, "")
-	hidden := filepath.Join(root, "hidden")
+	hidden := filepath.Join(root, "Film", "hidden")
 	writeNFO(t, filepath.Join(hidden, "real.nfo"), "<"+nfoFilmRoot+"><title>Real</title><playcount>1</playcount></"+nfoFilmRoot+">")
-	if err := os.Symlink(filepath.Join(hidden, "real.nfo"), filepath.Join(root, "Film", "Film.nfo")); err != nil {
+	if err := os.Symlink(filepath.Join("hidden", "real.nfo"), filepath.Join(root, "Film", "Film.nfo")); err != nil {
 		t.Fatal(err)
 	}
 	if got := LocalNFOHydration(media); !got.Found || got.Title != "Real" {
@@ -748,7 +751,7 @@ func TestSymlinkToTooLongTargetIsUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeNFO(t, filepath.Join(root, nfoFilmRoot+".nfo"), "<"+nfoFilmRoot+"><title>Folder</title></"+nfoFilmRoot+">")
-	if err := os.Symlink(filepath.Join(root, strings.Repeat("t", 300)), filepath.Join(root, "Film.nfo")); err != nil {
+	if err := os.Symlink(strings.Repeat("t", 300), filepath.Join(root, "Film.nfo")); err != nil {
 		t.Skipf("no symlinks: %v", err)
 	}
 	if got, err := mediaNFOPath(media); !errors.Is(err, errNFOUnreachable) {
@@ -952,5 +955,37 @@ func TestNFOHydrationCreditsBillingOrderAndMerge(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Relations, want) {
 		t.Fatalf("Relations =\n%#v\nwant\n%#v", got.Relations, want)
+	}
+}
+
+func TestMultiEpisodeNFOHydrationStrictestCertAndSumRuntime(t *testing.T) {
+	dir := t.TempDir()
+	media := filepath.Join(dir, "Show S01E01E02.mkv")
+	sidecar := filepath.Join(dir, "Show S01E01E02.nfo")
+	doc := `<episodedetails><title>One</title><runtime>22</runtime><mpaa>rated pg</mpaa></episodedetails>
+<episodedetails><title>Two</title><runtime>24</runtime><mpaa>RATED R</mpaa></episodedetails>`
+	writeNFO(t, sidecar, doc)
+
+	got := LocalNFOHydration(media)
+	if !got.Found || got.Partial {
+		t.Fatalf("got Found=%v Partial=%v, want Found=true Partial=false", got.Found, got.Partial)
+	}
+	fields := map[string]SidecarField{}
+	for _, f := range got.MediaFields {
+		fields[f.Name] = f
+	}
+	if fields[runtimeField].Number != 46 {
+		t.Errorf("runtime = %v, want 46", fields[runtimeField].Number)
+	}
+	if fields["certification"].Text != "R" || fields["certification-display"].Text != "R" {
+		t.Errorf("certification = %q / display = %q, want R", fields["certification"].Text, fields["certification-display"].Text)
+	}
+
+	// A truncated or over-limit NFO carries nothing, so no caller can replace
+	// relations from a prefix.
+	writeNFO(t, sidecar, `<episodedetails><title>One</title><plot>cut`)
+	partial := LocalNFOHydration(media)
+	if partial.Found || !partial.Partial || !partial.Unreadable || partial.Title != "" {
+		t.Fatalf("partial = %+v, want unreadable", partial)
 	}
 }

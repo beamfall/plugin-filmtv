@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -58,6 +59,7 @@ type NFOEntry struct {
 	Episode        int
 	HasSeason      bool
 	HasEpisode     bool
+	Partial        bool
 }
 
 // NFOActor is one <actor> credit. Order is the billing position; HasOrder is
@@ -82,7 +84,11 @@ func ParseNFODocument(r io.Reader) ([]NFOEntry, error) {
 	roots, err := readNFOTree(r)
 	var entries []NFOEntry
 	for _, root := range roots {
-		entries = append(entries, entryFromNode(root))
+		entry := entryFromNode(root)
+		if err != nil || !root.closed || root.broken {
+			entry.Partial = true
+		}
+		entries = append(entries, entry)
 	}
 	if len(entries) == 0 {
 		if err == nil {
@@ -93,19 +99,38 @@ func ParseNFODocument(r io.Reader) ([]NFOEntry, error) {
 	return entries, nil
 }
 
+const (
+	maxNFODepth = 64
+	maxNFONodes = 50_000
+)
+
+// Both identification and hydration count every start element, including
+// unknown tags and subsequent roots, before accepting it.
+func checkNFOLimits(depth, nodes int) error {
+	if depth > maxNFODepth {
+		return fmt.Errorf("nfo: xml depth exceeded %d", maxNFODepth)
+	}
+	if nodes > maxNFONodes {
+		return fmt.Errorf("nfo: xml node count exceeded %d", maxNFONodes)
+	}
+	return nil
+}
+
 // nfoNode is one element of the tolerant tree. closed is false for an element
 // the input ended (or broke) inside; its own text is then dropped as possibly
-// cut, while its closed children are kept.
+// cut, while its closed children are kept. broken marks a root holding
+// mismatched end tags.
 type nfoNode struct {
 	name     string
 	attrs    map[string]string
 	text     strings.Builder
 	children []*nfoNode
 	closed   bool
+	broken   bool
 }
 
 // readNFOTree decodes the document into root nodes, stopping at the first
-// syntax error or truncation and keeping what was built.
+// syntax error, depth/node cap, or truncation and keeping what was built.
 func readNFOTree(r io.Reader) ([]*nfoNode, error) {
 	br := bufio.NewReader(r)
 	if bom, _ := br.Peek(3); bytes.Equal(bom, []byte{0xEF, 0xBB, 0xBF}) {
@@ -117,16 +142,25 @@ func readNFOTree(r io.Reader) ([]*nfoNode, error) {
 	decoder.CharsetReader = nfoCharsetReader
 	var roots []*nfoNode
 	var stack []*nfoNode
+	nodeCount := 0
 	for {
-		token, err := decoder.Token()
+		// RawToken, because Token closes unfinished elements itself.
+		token, err := decoder.RawToken()
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				return roots, nil
+				if len(stack) == 0 {
+					return roots, nil
+				}
+				err = io.ErrUnexpectedEOF
 			}
 			return roots, fmt.Errorf("nfo: %w", err)
 		}
 		switch t := token.(type) {
 		case xml.StartElement:
+			nodeCount++
+			if err := checkNFOLimits(len(stack)+1, nodeCount); err != nil {
+				return roots, err
+			}
 			node := &nfoNode{name: strings.ToLower(t.Name.Local)}
 			for _, attr := range t.Attr {
 				if node.attrs == nil {
@@ -142,17 +176,41 @@ func readNFOTree(r io.Reader) ([]*nfoNode, error) {
 			}
 			stack = append(stack, node)
 		case xml.EndElement:
-			if len(stack) == 0 {
+			endName := strings.ToLower(t.Name.Local)
+			matchIdx := -1
+			for i := len(stack) - 1; i >= 0; i-- {
+				if stack[i].name == endName {
+					matchIdx = i
+					break
+				}
+			}
+			if matchIdx < 0 {
+				if len(roots) == 0 {
+					return nil, fmt.Errorf("nfo: unexpected end element </%s>", endName)
+				}
+				roots[len(roots)-1].broken = true
 				continue
 			}
-			stack[len(stack)-1].closed = true
-			stack = stack[:len(stack)-1]
+			// HTML void tags in a plot, such as <br>, are not damage.
+			for _, open := range stack[matchIdx+1:] {
+				if !isHTMLVoid(open.name) {
+					stack[0].broken = true
+				}
+			}
+			stack[matchIdx].closed = true
+			stack = stack[:matchIdx]
 		case xml.CharData:
 			if len(stack) > 0 {
 				stack[len(stack)-1].text.Write(t)
 			}
 		}
 	}
+}
+
+func isHTMLVoid(name string) bool {
+	return slices.ContainsFunc(xml.HTMLAutoClose, func(void string) bool {
+		return strings.EqualFold(void, name)
+	})
 }
 
 // value is the node's trimmed text, or "" for an unclosed node.

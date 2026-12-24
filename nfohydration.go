@@ -77,6 +77,7 @@ type SidecarRelation struct {
 type NFOHydration struct {
 	Found       bool
 	Unreadable  bool              `json:",omitzero"`
+	Partial     bool              `json:"-"`
 	Signature   string            `json:"-"`
 	Title       string            `json:",omitzero"`
 	SortTitle   string            `json:",omitzero"`
@@ -106,7 +107,7 @@ func NFOOwnedRelations() []SidecarRelationKind {
 
 // LocalNFOHydration reads the NFO sidecar of mediaPath: its own <stem>.nfo,
 // else the folder film NFO when the file is the folder's main feature. A
-// malformed document contributes what parsed. Container sidecars (tvshow.nfo,
+// malformed or over-limit document reads as unreadable. Container sidecars (tvshow.nfo,
 // season.nfo) are not read: Core has no field provenance for the show and
 // season Entities they describe. A failed sidecar lookup reads as unreadable,
 // never as no sidecar.
@@ -123,6 +124,10 @@ func LocalNFOHydration(mediaPath string) NFOHydration {
 		return NFOHydration{Unreadable: true}
 	}
 	out := mediaHydration(entries)
+	if out.Partial {
+		// A prefix of the document would replace the full set of relations.
+		return NFOHydration{Unreadable: true, Partial: true}
+	}
 	out.Signature = signature
 	return out
 }
@@ -137,7 +142,7 @@ func NFOSignature(mediaPath string) (string, error) {
 	if err != nil || path == "" {
 		return "", err
 	}
-	info, err := os.Stat(path)
+	info, err := sidecarStat(path)
 	if err != nil {
 		// The sidecar was found a moment ago: gone now is a change mid-lookup.
 		return "", fmt.Errorf("nfo sidecar %q: %w", path, err)
@@ -231,13 +236,28 @@ var errNFODangling = errors.New("nfo symlink target is missing")
 
 var errNFONotRegular = errors.New("nfo sidecar is not a regular file")
 
+// Preserve full-path length errors and resolve links only within the sidecar's
+// directory. Reads independently enforce the same boundary with OpenInRoot.
+func sidecarStat(path string) (os.FileInfo, error) {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return info, err
+	}
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return root.Stat(filepath.Base(path))
+}
+
 // isRegularFile reports whether path names a regular file. Only a clean
 // not-found, or a path the system refuses as too long (no file can live
 // there), is false with no error: any other failure is returned, so a sidecar
 // behind a folder that denies traversal, or a symlink whose target moved,
 // never reads as absent.
 func isRegularFile(path string) (bool, error) {
-	info, err := os.Stat(path)
+	info, err := sidecarStat(path)
 	switch {
 	case err == nil:
 		if !info.Mode().IsRegular() {
@@ -335,7 +355,7 @@ var afterNFORead = func(string) {}
 // any root element. A file with no XML element at all (a bare provider URL)
 // parses to no entries.
 func readNFOSnapshot(path string) ([]mediaimport.NFOEntry, string, error) {
-	f, err := os.Open(path)
+	f, err := os.OpenInRoot(filepath.Dir(path), filepath.Base(path))
 	if err != nil {
 		return nil, "", err
 	}
@@ -359,7 +379,7 @@ func readNFOSnapshot(path string) ([]mediaimport.NFOEntry, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	current, err := os.Stat(path)
+	current, err := sidecarStat(path)
 	if err != nil {
 		return nil, "", err
 	}
@@ -400,7 +420,7 @@ func mediaHydration(entries []mediaimport.NFOEntry) NFOHydration {
 }
 
 func filmHydration(entry mediaimport.NFOEntry) NFOHydration {
-	out := NFOHydration{Found: true, Title: entry.Title, SortTitle: entry.SortTitle, Summary: entry.Plot, Year: entry.Year}
+	out := NFOHydration{Found: true, Partial: entry.Partial, Title: entry.Title, SortTitle: entry.SortTitle, Summary: entry.Plot, Year: entry.Year}
 	out.MediaFields = appendText(out.MediaFields, "original-title", entry.OriginalTitle)
 	out.MediaFields = appendDate(out.MediaFields, "release-date", entry.Premiered)
 	out.MediaFields = append(out.MediaFields, commonFields(entry)...)
@@ -415,39 +435,78 @@ func filmHydration(entry mediaimport.NFOEntry) NFOHydration {
 func episodeHydration(entries []mediaimport.NFOEntry) NFOHydration {
 	first := entries[0]
 	var titles, plots []string
+	partial := false
 	for _, entry := range entries {
 		titles = appendNonEmpty(titles, entry.Title)
 		plots = appendNonEmpty(plots, entry.Plot)
+		if entry.Partial {
+			partial = true
+		}
 	}
 	aired := first.Aired
 	if aired.IsZero() {
 		aired = first.Premiered
 	}
-	out := NFOHydration{Found: true, SortTitle: first.SortTitle, Summary: strings.Join(plots, "\n\n"), Year: first.Year}
+	out := NFOHydration{Found: true, Partial: partial, SortTitle: first.SortTitle, Summary: strings.Join(plots, "\n\n"), Year: first.Year}
 	if out.Year == 0 && !aired.IsZero() {
 		out.Year = aired.Year()
 	}
 	out.MediaFields = appendText(out.MediaFields, EpisodeTitleField, strings.Join(titles, " / "))
 	out.MediaFields = appendText(out.MediaFields, "original-title", first.OriginalTitle)
 	out.MediaFields = appendDate(out.MediaFields, AirDateField, aired)
-	out.MediaFields = append(out.MediaFields, commonFields(withAllTags(entries))...)
+	out.MediaFields = append(out.MediaFields, commonFields(mergeEpisodeCommon(entries))...)
 	out.Relations = creditRelations(entries)
 	return out
 }
 
-// withAllTags is the first entry carrying the tags of every entry, so a tag
-// named only by a later episode root still reaches the plan.
-func withAllTags(entries []mediaimport.NFOEntry) mediaimport.NFOEntry {
+// mergeEpisodeCommon merges tags (union), runtimes (sum), and certifications
+// (strictest) across multi-episode NFO roots into the base entry passed to
+// commonFields.
+func mergeEpisodeCommon(entries []mediaimport.NFOEntry) mediaimport.NFOEntry {
 	merged := entries[0]
 	merged.Tags = nil
+	totalRuntime := 0
 	for _, entry := range entries {
 		for _, tag := range entry.Tags {
 			if !slices.ContainsFunc(merged.Tags, func(have string) bool { return strings.EqualFold(have, tag) }) {
 				merged.Tags = append(merged.Tags, tag)
 			}
 		}
+		if entry.RuntimeMinutes > 0 {
+			totalRuntime += entry.RuntimeMinutes
+		}
 	}
+	merged.RuntimeMinutes = totalRuntime
+	merged.MPAA = strictestMPAA(entries)
 	return merged
+}
+
+func strictestMPAA(entries []mediaimport.NFOEntry) string {
+	bestMPAA := ""
+	bestIdx := -1
+	bestPolicy := false
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.MPAA) == "" {
+			continue
+		}
+		label, policy := selectCertification(entry.MPAA)
+		if label == "" {
+			continue
+		}
+		idx := -1
+		if policy {
+			idx = slices.Index(certificationScale, label)
+		}
+		switch {
+		case bestMPAA == "":
+			bestMPAA, bestIdx, bestPolicy = entry.MPAA, idx, policy
+		case idx > bestIdx:
+			bestMPAA, bestIdx, bestPolicy = entry.MPAA, idx, policy
+		case idx == bestIdx && policy && !bestPolicy:
+			bestMPAA, bestIdx, bestPolicy = entry.MPAA, idx, policy
+		}
+	}
+	return bestMPAA
 }
 
 // commonFields are the Media fields a film and an episode NFO share.
@@ -486,23 +545,29 @@ func certificationFields(mpaa string) []SidecarField {
 }
 
 // selectCertification picks one label from a Kodi rating list ("Rated PG-13",
-// "US:PG-13", "CA:PG / US:R"): the US entry, else the first unqualified entry,
+// "US:PG-13", "CA:PG / US:R"): the strictest US entry, else the strictest unqualified entry,
 // else the first entry. policy is false for the last case, a rating that names
 // only other countries.
 func selectCertification(mpaa string) (label string, policy bool) {
 	var fallback string
+	haveUS := false
 	for _, entry := range strings.Split(mpaa, " / ") {
 		country, value := splitCertification(entry)
 		if value == "" {
 			continue
 		}
-		switch {
-		case isUSQualifier(country):
-			return value, true
-		case country == "" && !policy:
-			label, policy = value, true
-		case fallback == "":
-			fallback = value
+		us := isUSQualifier(country)
+		if !us && country != "" {
+			if fallback == "" {
+				fallback = value
+			}
+			continue
+		}
+		if haveUS && !us {
+			continue
+		}
+		if !policy || (us && !haveUS) || slices.Index(certificationScale, value) > slices.Index(certificationScale, label) {
+			label, policy, haveUS = value, true, us
 		}
 	}
 	if policy {
@@ -524,8 +589,8 @@ func splitCertification(entry string) (country, label string) {
 	if prefix, rest, ok := strings.Cut(label, ":"); ok && reCertificationQualifier.MatchString(strings.TrimSpace(prefix)) {
 		country, label = strings.ToLower(strings.TrimSpace(prefix)), strings.TrimSpace(rest)
 	}
-	if rest, ok := strings.CutPrefix(label, "Rated "); ok {
-		label = strings.TrimSpace(rest)
+	if len(label) >= len("rated ") && strings.EqualFold(label[:len("rated ")], "rated ") {
+		label = strings.TrimSpace(label[len("rated "):])
 	}
 	return country, label
 }

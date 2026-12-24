@@ -184,6 +184,9 @@ func TestAniListQueriesSelectFormats(t *testing.T) {
 		t.Errorf("anilist-movie search formats: %s", movie.SearchTemplate)
 	}
 	for _, scraper := range []sdk.ScraperSpec{series, movie} {
+		if !strings.Contains(scraper.LookupTemplate, `Media(id: {id}, type: ANIME, isAdult: false)`) {
+			t.Errorf("%s lookup does not exclude adult titles", scraper.ID)
+		}
 		if !strings.Contains(scraper.SearchTemplate, `search: "{query}"`) {
 			t.Errorf("%s search must pass {query} as a string value", scraper.ID)
 		}

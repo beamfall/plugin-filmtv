@@ -15,11 +15,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 // ticksPerSecond converts .NET TimeSpan ticks (100-nanosecond units, the unit
@@ -44,26 +46,56 @@ type WatchRow struct {
 	LastPlayed time.Time
 }
 
-// openReadOnly opens a foreign server database read-only. The path is an
-// operator-supplied export file (the user provides it per run; no live
-// connection is held). mode=ro + immutable=1 guarantees the import never
-// writes the original file even if it is a live copy.
+// openReadOnly opens a foreign server database read-only without immutable=1 so
+// uncheckpointed -wal changes are visible. A cleanly closed WAL copy in a
+// read-only folder cannot be opened that way, and is read as immutable.
 func openReadOnly(path string) (*sql.DB, error) {
 	// Percent-encode a literal '?' or '#' in the operator-supplied path before
 	// splicing it into the DSN. Unescaped, either character would be misread
 	// as the start of the DSN's query string or fragment: modernc.org/sqlite
 	// splits the DSN at the *first* '?' in the whole string (see its
 	// newConn), so a '?' inside the path truncates or corrupts the intended
-	// "mode=ro&immutable=1" query and could silently drop the read-only
-	// guarantee. The standard SQLite URI filename parser (SQLITE_OPEN_URI)
-	// percent-decodes the path back to its literal bytes, so this round-trips
-	// correctly; unlike url.PathEscape, it leaves '/' untouched.
-	dsn := "file:" + escapeSQLiteURIPath(path) + "?mode=ro&immutable=1"
+	// "mode=ro" query and could silently drop the read-only guarantee.
+	// The standard SQLite URI filename parser (SQLITE_OPEN_URI) percent-decodes
+	// the path back to its literal bytes, so this round-trips correctly;
+	// unlike url.PathEscape, it leaves '/' untouched.
+	dsn := "file:" + escapeSQLiteURIPath(path) + "?mode=ro"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open foreign db %q: %w", path, err)
 	}
+	var version int
+	if err := db.QueryRow("PRAGMA schema_version").Scan(&version); err != nil && needsImmutable(path, err) {
+		_ = db.Close()
+		if db, err = sql.Open("sqlite", dsn+"&immutable=1"); err != nil {
+			return nil, fmt.Errorf("open foreign db %q: %w", path, err)
+		}
+	}
 	return db, nil
+}
+
+// needsImmutable reports that the open failed only because SQLite could not
+// write beside the database. A -wal or -journal file means it may hold changes
+// an immutable read would miss or tear.
+func needsImmutable(path string, err error) bool {
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) {
+		return false
+	}
+	const readOnlyDirectory, cantOpen = 1544, 14
+	if code := sqliteErr.Code(); code != readOnlyDirectory && code&0xff != cantOpen {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	for _, suffix := range []string{"-wal", "-journal"} {
+		if _, err := os.Lstat(resolved + suffix); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+	}
+	return true
 }
 
 // escapeSQLiteURIPath percent-encodes the '?', '#', and '%' characters in a
@@ -88,7 +120,7 @@ func escapeSQLiteURIPath(path string) string {
 // one row per file path — each matches independently in Beamfall's chain
 // (Plex stores view state in metadata_item_settings/view_offset).
 //
-// This compatibility reader returns watch rows without grouping by account.
+// The compatibility reader keeps the latest playback per path across accounts.
 func ReadPlex(path string) ([]WatchRow, error) {
 	return ReadPlexContext(context.Background(), path)
 }
@@ -114,19 +146,27 @@ func StreamPlexWatchRows(ctx context.Context, path string, visit func(WatchRow) 
 	}
 	defer func() { _ = db.Close() }()
 
+	// Preserve the whole winning row (a resume must not inherit another
+	// account's completion). Older schemas have no account_id. Break ties
+	// on every other emitted value for deterministic checkpoints.
 	rows, err := db.QueryContext(ctx, `
-		SELECT mp.file,
-		       COALESCE(mis.view_offset, 0),
-		       COALESCE(mis.view_count, 0),
-		       COALESCE(mis.last_viewed_at, 0),
-		       COALESCE(mi.duration, 0)
+		WITH ranked AS (
+		SELECT mp.file, COALESCE(mis.view_offset, 0) AS position,
+		       COALESCE(mis.view_count, 0) AS plays,
+		       COALESCE(mis.last_viewed_at, 0) AS viewed,
+		       COALESCE(mi.duration, 0) AS duration,
+		       ROW_NUMBER() OVER (PARTITION BY mp.file COLLATE BINARY
+		           ORDER BY COALESCE(mis.last_viewed_at, 0) DESC, COALESCE(mis.view_offset, 0) DESC,
+		                    COALESCE(mis.view_count, 0) DESC, COALESCE(mi.duration, 0) DESC) AS priority
 		FROM media_parts mp
 		JOIN media_items mi ON mi.id = mp.media_item_id
 		JOIN metadata_items md ON md.id = mi.metadata_item_id
-		LEFT JOIN metadata_item_settings mis ON mis.guid = md.guid
+		JOIN metadata_item_settings mis ON mis.guid = md.guid
 		WHERE mp.file IS NOT NULL AND mp.file <> ''
 		  AND (COALESCE(mis.view_offset, 0) > 0 OR COALESCE(mis.view_count, 0) > 0)
-		ORDER BY mp.file COLLATE BINARY`)
+		)
+		SELECT file, position, plays, viewed, duration FROM ranked
+		WHERE priority = 1 ORDER BY file COLLATE BINARY`)
 	if err != nil {
 		return fmt.Errorf("query plex watch-state: %w", err)
 	}
@@ -219,7 +259,7 @@ func readUserItems(ctx context.Context, db *sql.DB, options ReadOptions) (map[st
 	}
 	rows, err := db.QueryContext(ctx, `
 		WITH account_files AS (
-			SELECT mis.account_id, mp.file,
+			SELECT DISTINCT mis.account_id, mp.file COLLATE BINARY AS file,
 			       CASE WHEN ?1 THEN mis.view_offset END AS view_offset,
 			       CASE WHEN ?1 THEN mis.view_count END AS view_count,
 			       CASE WHEN ?1 THEN mis.last_viewed_at END AS last_viewed_at,

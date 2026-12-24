@@ -1601,12 +1601,23 @@ func seriesFromFolder(folder string) (string, int) {
 }
 
 func providerIDHints(path string) (map[string]string, sdk.ParseHintSource) {
-	if nfoPath, ok := nfoSidecarFor(path); ok {
-		if hint, ok := parseNFOFile(nfoPath); ok {
-			if ids := nfoProviderIDs(hint); len(ids) > 0 {
-				return ids, sdk.ParseHintSourceNFO
+	var merged map[string]string
+	for _, nfoPath := range nfoSidecarsFor(path) {
+		hint, ok := parseNFOFile(nfoPath)
+		if !ok {
+			continue
+		}
+		for k, v := range nfoProviderIDs(hint) {
+			if merged == nil {
+				merged = make(map[string]string)
+			}
+			if _, exists := merged[k]; !exists {
+				merged[k] = v
 			}
 		}
+	}
+	if len(merged) > 0 {
+		return merged, sdk.ParseHintSourceNFO
 	}
 	if ids := filenameProviderIDs(path); len(ids) > 0 {
 		return ids, sdk.ParseHintSourceFilename

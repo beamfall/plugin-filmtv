@@ -672,15 +672,27 @@ func TestTMDBRatingMappings(t *testing.T) {
 		}
 	}
 
-	const usMovie = "release_dates.results[iso_3166_1=US].release_dates[type=3].certification" +
+	const usMovieDisplay = "release_dates.results[iso_3166_1=US].release_dates[type=3].certification" +
 		"||release_dates.results[iso_3166_1=US].release_dates[type=4].certification" +
 		"||release_dates.results[iso_3166_1=US].release_dates.0.certification"
+	var moviePaths, tvPaths []string
+	for _, release := range []string{"type=3,", "type=4,", ""} {
+		for _, rating := range []string{"NC-17", "R", "PG-13", "PG", "G"} {
+			moviePaths = append(moviePaths, "release_dates.results[iso_3166_1=US].release_dates["+release+"certification="+rating+"].certification")
+		}
+	}
+	for _, rating := range []string{"TV-MA", "TV-14", "TV-PG", "TV-Y7", "TV-G", "TV-Y"} {
+		tvPaths = append(tvPaths, "content_ratings.results[iso_3166_1=US,rating="+rating+"].rating")
+	}
+	usMoviePolicy := strings.Join(moviePaths, "||")
+	usTVPolicy := strings.Join(tvPaths, "||")
 	score := sdk.MediaFieldKeyPrefix + filmtv.CommunityRatingField
 	votes := sdk.MediaFieldKeyPrefix + filmtv.CommunityRatingVotesField
 	want := map[string]map[string]string{
 		"tmdb-movie": {score: "vote_average", votes: "vote_count",
-			"media.certification": usMovie, "media.certification-display": usMovie},
+			"media.certification": usMoviePolicy, "media.certification-display": usMovieDisplay},
 		"tmdb-tv": {score: "vote_average", votes: "vote_count",
+			"media.certification":         usTVPolicy,
 			"media.certification-display": "content_ratings.results[iso_3166_1=US].rating"},
 	}
 	for _, s := range b.Scrapers {
@@ -694,10 +706,11 @@ func TestTMDBRatingMappings(t *testing.T) {
 			}
 		}
 		if s.ID == "tmdb-tv" {
-			if got, ok := s.FieldMap["media.certification"]; ok {
-				t.Errorf("tmdb-tv maps media.certification = %q; TV ratings must stay display-only", got)
-			}
-			for key, path := range map[string]string{score: "vote_average", votes: "vote_count"} {
+			for key, path := range map[string]string{
+				score: "vote_average",
+				votes: "vote_count",
+				sdk.MediaFieldKeyPrefix + filmtv.AirDateField: "air_date",
+			} {
 				if got := s.ItemFieldMap[key]; got != path {
 					t.Errorf("tmdb-tv ItemFieldMap[%q] = %q, want %q", key, got, path)
 				}
@@ -707,6 +720,16 @@ func TestTMDBRatingMappings(t *testing.T) {
 	}
 	if len(want) > 0 {
 		t.Errorf("missing scrapers: %v", want)
+	}
+	if len(b.LockableMediaFields) == 0 {
+		t.Error("LockableMediaFields must not be empty")
+	}
+	for _, id := range []string{"anilist-series", "anilist-movie"} {
+		for _, s := range b.Scrapers {
+			if s.ID == id && !strings.Contains(s.SearchTemplate, "isAdult: false") {
+				t.Errorf("%s SearchTemplate missing isAdult: false: %q", id, s.SearchTemplate)
+			}
+		}
 	}
 }
 

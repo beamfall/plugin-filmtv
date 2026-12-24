@@ -76,9 +76,39 @@ const tmdbMovieUSCertification = "release_dates.results[iso_3166_1=US].release_d
 	"||release_dates.results[iso_3166_1=US].release_dates[type=4].certification" +
 	"||release_dates.results[iso_3166_1=US].release_dates.0.certification"
 
-// certificationScale is the US MPA scale Profile ceilings compare against,
-// low to high.
-var certificationScale = []string{"G", "PG", "PG-13", "R", "NC-17"}
+// tmdbMovieUSPolicyCertification whitelists US MPAA movie certifications for
+// the policy ceiling field, keeping non-scale labels (e.g. NR, Unrated) out
+// of media.certification while preserving them in media.certification-display.
+// Within each release priority, the first matching alternative must be the
+// strictest rating. Keep this order independent of the provider's row order.
+const tmdbMovieUSPolicyCertification = "release_dates.results[iso_3166_1=US].release_dates[type=3,certification=NC-17].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=R].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=PG-13].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=PG].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=3,certification=G].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=NC-17].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=R].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=PG-13].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=PG].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[type=4,certification=G].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[certification=NC-17].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[certification=R].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[certification=PG-13].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[certification=PG].certification" +
+	"||release_dates.results[iso_3166_1=US].release_dates[certification=G].certification"
+
+// tmdbTVUSPolicyCertification whitelists US TV parental guidelines for the
+// policy ceiling field, strictest first.
+const tmdbTVUSPolicyCertification = "content_ratings.results[iso_3166_1=US,rating=TV-MA].rating" +
+	"||content_ratings.results[iso_3166_1=US,rating=TV-14].rating" +
+	"||content_ratings.results[iso_3166_1=US,rating=TV-PG].rating" +
+	"||content_ratings.results[iso_3166_1=US,rating=TV-Y7].rating" +
+	"||content_ratings.results[iso_3166_1=US,rating=TV-G].rating" +
+	"||content_ratings.results[iso_3166_1=US,rating=TV-Y].rating"
+
+// certificationScale is the US movie + TV rating scale Profile ceilings compare
+// against, low to high.
+var certificationScale = []string{"TV-Y", "G", "TV-G", "TV-Y7", "PG", "TV-PG", "PG-13", "TV-14", "R", "TV-MA", "NC-17"}
 
 // Bundle returns the complete declarative Film & TV contribution.
 func Bundle() sdk.Bundle {
@@ -225,6 +255,9 @@ func Bundle() sdk.Bundle {
 			sdk.MediaFieldKeyPrefix + AirDateField,
 			sdk.MediaFieldKeyPrefix + "production-status",
 			sdk.MediaFieldKeyPrefix + "network",
+			sdk.MediaFieldKeyPrefix + CommunityRatingField,
+			sdk.MediaFieldKeyPrefix + CommunityRatingVotesField,
+			sdk.MediaFieldKeyPrefix + dateAddedField,
 			sdk.MediaFieldKeyPrefix + outlineField,
 			sdk.MediaFieldKeyPrefix + userRatingField,
 			sdk.MediaFieldKeyPrefix + tagsField,
@@ -673,7 +706,7 @@ func Bundle() sdk.Bundle {
 					// MPAA certification, which feeds the Profile ceiling.
 					sdk.MediaFieldKeyPrefix + CommunityRatingField:      "vote_average",
 					sdk.MediaFieldKeyPrefix + CommunityRatingVotesField: "vote_count",
-					"media.certification":                               tmdbMovieUSCertification,
+					"media.certification":                               tmdbMovieUSPolicyCertification,
 					"media.certification-display":                       tmdbMovieUSCertification,
 				},
 				Transforms: map[string]string{"year": "year-from-date"},
@@ -808,11 +841,10 @@ func Bundle() sdk.Bundle {
 					// distinction, separate from production_companies. The
 					// first element is the primary network.
 					"media.network": "networks.0.name",
-					// Ratings (CORE-2399). US TV ratings (TV-MA, TV-14) sit
-					// outside the MPAA scale that orders Profile ceilings, so
-					// they are display-only: certification stays unset.
+					// Only recognized US TV ratings feed Profile ceilings.
 					sdk.MediaFieldKeyPrefix + CommunityRatingField:      "vote_average",
 					sdk.MediaFieldKeyPrefix + CommunityRatingVotesField: "vote_count",
+					"media.certification":                               tmdbTVUSPolicyCertification,
 					"media.certification-display":                       "content_ratings.results[iso_3166_1=US].rating",
 				},
 				Transforms:     map[string]string{"year": "year-from-date"},
@@ -838,8 +870,9 @@ func Bundle() sdk.Bundle {
 				// episode keeps the parser's title (CORE-1713).
 				ItemLookupTemplate: "/tv/{id}/season/{sequence}/episode/{index}",
 				ItemFieldMap: map[string]string{
-					"summary": "overview",
-					"year":    "air_date",
+					"summary":                              "overview",
+					"year":                                 "air_date",
+					sdk.MediaFieldKeyPrefix + AirDateField: "air_date",
 					// The episode's own name, so a filename without one
 					// still renders a subtitle title (CORE-1226).
 					sdk.MediaFieldKeyPrefix + EpisodeTitleField: "name",
@@ -1456,13 +1489,13 @@ const anilistTokenRef = "anilist-access-token"
 // anilistSearchQuery is the GraphQL search body for one set of AniList media
 // formats. The engine escapes the substituted {query} as a string value.
 func anilistSearchQuery(formats string) string {
-	return `query { Page(perPage: 10) { media(search: "{query}", type: ANIME, format_in: [` + formats + `]) ` +
+	return `query { Page(perPage: 10) { media(search: "{query}", type: ANIME, isAdult: false, format_in: [` + formats + `]) ` +
 		`{ id title { romaji } startDate { year } coverImage { extraLarge } popularity } } }`
 }
 
 // anilistLookupQuery fetches one AniList entry; the response's data object is
 // the lookup document, so every lookup path starts at Media.
-const anilistLookupQuery = `query { Media(id: {id}, type: ANIME) { id title { romaji native } ` +
+const anilistLookupQuery = `query { Media(id: {id}, type: ANIME, isAdult: false) { id title { romaji native } ` +
 	`startDate { year } coverImage { extraLarge } bannerImage popularity genres ` +
 	`studios(isMain: true) { nodes { name } } } }`
 

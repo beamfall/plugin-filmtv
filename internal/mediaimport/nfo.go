@@ -20,7 +20,8 @@ var (
 )
 
 // ParseNFO extracts external IDs plus title/year hints from Kodi-family NFO
-// files. Unknown elements are ignored.
+// files. Unknown elements count toward the XML limits. A limit violation
+// discards the entire hint, just like a syntax error.
 func ParseNFO(r io.Reader) (ParseHint, error) {
 	decoder := xml.NewDecoder(r)
 	// A declared single-byte encoding is valid XML, so it must not discard the
@@ -29,6 +30,7 @@ func ParseNFO(r io.Reader) (ParseHint, error) {
 	var hint ParseHint
 	var current string
 	var uniqueIDType string
+	var depth, nodes int
 	for {
 		tok, err := decoder.Token()
 		if err == io.EOF {
@@ -39,6 +41,11 @@ func ParseNFO(r io.Reader) (ParseHint, error) {
 		}
 		switch token := tok.(type) {
 		case xml.StartElement:
+			depth++
+			nodes++
+			if err := checkNFOLimits(depth, nodes); err != nil {
+				return ParseHint{}, err
+			}
 			current = strings.ToLower(token.Name.Local)
 			uniqueIDType = ""
 			if current == "uniqueid" {
@@ -80,6 +87,7 @@ func ParseNFO(r io.Reader) (ParseHint, error) {
 				hint.ExternalIDs = appendURLExternalIDs(hint.ExternalIDs, value)
 			}
 		case xml.EndElement:
+			depth--
 			current = ""
 			uniqueIDType = ""
 		}

@@ -193,6 +193,10 @@ func TestReadEmbyMissingFavoriteColumn(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(users["second#2"], []UserItem{embyHeatResume}) {
 		t.Fatalf("watch-only import: users = %#v, err = %v", users, err)
 	}
+	users, _, err = ReadEmbyByUser(t.Context(), path, ReadOptions{WatchState: true, Favorites: true})
+	if err != nil || !reflect.DeepEqual(users["second#2"], []UserItem{embyHeatResume}) {
+		t.Fatalf("watch and favourites without the column: users = %#v, err = %v", users, err)
+	}
 }
 
 func TestReadEmbyByUserWithoutUserNames(t *testing.T) {

@@ -171,3 +171,108 @@ func TestWalkNFOTreeReturnsRootOpenFailure(t *testing.T) {
 		t.Fatal("walkNFOTree() err = nil, want non-nil for an unopenable root")
 	}
 }
+
+func TestIdentificationFallsBackAfterNFOLimit(t *testing.T) {
+	dir := t.TempDir()
+	const stem = "Film {tmdb-123}"
+	for _, body := range []string{
+		strings.Repeat("<a>", 64) + strings.Repeat("</a>", 64),
+		strings.Repeat("<a/>", 50_000),
+	} {
+		write(t, filepath.Join(dir, stem+".nfo"), `<movie><tmdbid>7</tmdbid>`+body+`</movie>`)
+		ids, src := providerIDHints(filepath.Join(dir, stem+".mkv"))
+		if src != "filename" || ids["tmdb"] != "123" {
+			t.Errorf("over-limit sidecar: got %v from %s, want filename ID 123", ids, src)
+		}
+	}
+}
+
+func TestSidecarContainment(t *testing.T) {
+	root := t.TempDir()
+	show := filepath.Join(root, "Show")
+	season := filepath.Join(show, "Season 01")
+	media := filepath.Join(season, "Show.S01E01.mkv")
+	writeNFO(t, media, "")
+	outside := filepath.Join(root, "tvshow.nfo")
+	writeNFO(t, outside, `<tvshow><tmdbid>7</tmdbid></tvshow>`)
+	if ids, _ := providerIDHints(media); len(ids) != 0 {
+		t.Fatalf("inherited unrelated ancestor: %v", ids)
+	}
+	if err := os.Symlink(outside, filepath.Join(show, "tvshow.nfo")); err != nil {
+		t.Skip(err)
+	}
+	if err := os.Symlink("../../tvshow.nfo", filepath.Join(season, "Show.S01E01.nfo")); err != nil {
+		t.Fatal(err)
+	}
+	if ids, _ := providerIDHints(media); len(ids) != 0 {
+		t.Fatalf("followed escaping sidecar link: %v", ids)
+	}
+	if got := LocalNFOHydration(media); !got.Unreadable {
+		t.Errorf("escaping sidecar hydration = %+v", got)
+	}
+	if _, err := NFOSignature(media); err == nil {
+		t.Error("escaping sidecar supplied a signature")
+	}
+	if _, err := nfoWatchState(media); err == nil {
+		t.Error("escaping sidecar supplied watch state")
+	}
+}
+
+func TestNFOProviderIDsCollectUpwardAndSkipMovieNFOOnExtras(t *testing.T) {
+	root := t.TempDir()
+	showDir := filepath.Join(root, "Show")
+	seasonDir := filepath.Join(showDir, "Season 01")
+	if err := os.MkdirAll(seasonDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(showDir, "tvshow.nfo"), []byte(`<tvshow><uniqueid type="tmdb">9988</uniqueid></tvshow>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	epMedia := filepath.Join(seasonDir, "S01E01.mkv")
+	if err := os.WriteFile(filepath.Join(seasonDir, "S01E01.nfo"), []byte(`<episodedetails><title>Pilot</title></episodedetails>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hints, src := providerIDHints(epMedia)
+	if src != "nfo" || hints["tmdb"] != "9988" {
+		t.Errorf("episode with ID-less nfo got hints=%v src=%v, want tmdb=9988 from tvshow.nfo", hints, src)
+	}
+
+	movieDir := filepath.Join(root, "Film (2020)")
+	if err := os.MkdirAll(movieDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(movieDir, "mo"+"vie.nfo"), []byte(`<movie><uniqueid type="tmdb">1122</uniqueid></movie>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	extraMedia := filepath.Join(movieDir, "Film-trailer.mkv")
+	if extraHints, _ := providerIDHints(extraMedia); len(extraHints) != 0 {
+		t.Errorf("extra inherited movie.nfo hints: %v", extraHints)
+	}
+}
+
+func TestLinkedMediaFoldersKeepSidecars(t *testing.T) {
+	store := t.TempDir()
+	for name, body := range map[string]string{"Film/Film.nfo": "film", "Show/tvshow.nfo": "show"} {
+		path := filepath.Join(store, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(store, "Show", "Season 1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lib := t.TempDir()
+	for _, name := range []string{"Film", "Show"} {
+		if err := os.Symlink(filepath.Join(store, name), filepath.Join(lib, name)); err != nil {
+			t.Skipf("symlink: %v", err)
+		}
+	}
+	for _, media := range []string{"Film/Film.mkv", "Show/Season 1/Show.S01E01.mkv"} {
+		if got := nfoSidecarsFor(filepath.Join(lib, media)); len(got) != 1 {
+			t.Errorf("%s: sidecars = %v, want 1", media, got)
+		}
+	}
+}

@@ -206,3 +206,50 @@ func loadArrayFixture(t *testing.T, name string) []any {
 	}
 	return doc
 }
+
+func TestTMDBRatingExtraction(t *testing.T) {
+	releases := func(ratings ...string) map[string]any {
+		var rows []any
+		for _, rating := range ratings {
+			rows = append(rows, map[string]any{"type": float64(3), "certification": rating})
+		}
+		return map[string]any{"release_dates": map[string]any{"results": []any{
+			map[string]any{"iso_3166_1": "US", "release_dates": rows},
+		}}}
+	}
+	series := func(ratings ...string) map[string]any {
+		var rows []any
+		for _, rating := range ratings {
+			rows = append(rows, map[string]any{"iso_3166_1": "US", "rating": rating})
+		}
+		return map[string]any{"content_ratings": map[string]any{"results": rows}}
+	}
+	for _, tc := range []struct {
+		scraper string
+		doc     map[string]any
+		want    string
+	}{
+		{"tmdb-movie", releases("G", "R"), "R"},
+		{"tmdb-movie", releases("R", "G"), "R"},
+		{"tmdb-movie", releases("Unrated", "PG"), "PG"},
+		{"tmdb-movie", releases("Unrated"), ""},
+		{"tmdb-tv", series("TV-G", "TV-MA"), "TV-MA"},
+		{"tmdb-tv", series("TV-MA", "TV-G"), "TV-MA"},
+		{"tmdb-tv", series("Approved"), ""},
+	} {
+		// The tracer resolves one path, so try the "||" alternatives in the
+		// host's order.
+		spec := scraperByID(t, tc.scraper)
+		got := ""
+		for _, path := range strings.Split(spec.FieldMap["media.certification"], "||") {
+			spec.FieldMap = map[string]string{"media.certification": path}
+			trace := sdktest.CompileScraperTrace(spec, sdktest.TraceInput{ID: "1", LookupDoc: tc.doc})
+			if got = trace.Fields["media.certification"]; got != "" {
+				break
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%s %v: certification = %q, want %q", tc.scraper, tc.doc, got, tc.want)
+		}
+	}
+}

@@ -129,10 +129,13 @@ func (s multiUserSource) Categories() []string {
 // the ratings category (CORE-2895).
 // Library-wide collection memberships are available under each source-user key.
 func (s multiUserSource) ItemsBySourceUser(ctx context.Context) (map[string][]sdk.ForeignItem, error) {
+	watchSelected := s.categories == nil || slices.Contains(s.categories, sdk.CategoryWatchState)
+	ratingsSelected := slices.Contains(s.categories, sdk.CategoryRatings)
+	favoritesSelected := ratingsSelected || (!slices.Contains(s.supported, sdk.CategoryRatings) && watchSelected)
 	options := foreignimport.ReadOptions{
-		WatchState:  s.categories == nil || slices.Contains(s.categories, sdk.CategoryWatchState),
-		Ratings:     slices.Contains(s.categories, sdk.CategoryRatings),
-		Favorites:   slices.Contains(s.categories, sdk.CategoryRatings),
+		WatchState:  watchSelected,
+		Ratings:     ratingsSelected,
+		Favorites:   favoritesSelected,
 		Collections: slices.Contains(s.categories, sdk.CategoryCollections),
 	}
 	accounts, memberships, err := s.readByUser(ctx, s.dbPath, options)
@@ -154,11 +157,19 @@ func (s multiUserSource) ItemsBySourceUser(ctx context.Context) (map[string][]sd
 		})
 	}
 	byUser := make(map[string][]sdk.ForeignItem, len(accounts))
+	if len(accounts) == 0 && len(collectionItems) > 0 {
+		// Use the existing unnamed source-user key when there is no account
+		// to carry the library-wide memberships.
+		byUser["#"] = collectionItems
+	}
 	for account, rows := range accounts {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		items := make([]sdk.ForeignItem, 0, len(rows)+len(collectionItems))
+		var items []sdk.ForeignItem
+		if len(rows)+len(collectionItems) > 0 {
+			items = make([]sdk.ForeignItem, 0, len(rows)+len(collectionItems))
+		}
 		for _, row := range rows {
 			if err := ctx.Err(); err != nil {
 				return nil, err
