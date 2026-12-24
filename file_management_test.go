@@ -1,6 +1,7 @@
 package filmtv_test
 
 import (
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,70 +26,119 @@ func seasonRel(showTitle, seasonNum string) map[string]filetemplate.RelationValu
 	}
 }
 
-func mixedTemplate(t *testing.T) *filetemplate.Template {
+// storedContext is what Core holds for a scanned file: the stored title, which
+// for an episode is its code and name, the parsed fields, and the season
+// relation hydration creates. rel is relative to the Library root.
+func storedContext(t *testing.T, rel string) (filetemplate.Context, sdk.ParsedMedia) {
 	t.Helper()
-	var template string
-	for _, preset := range filmtv.Bundle().FileManagement.Presets {
-		if preset.Default && preset.FamilyScope == "mixed" {
-			template = preset.Template
+	parser := filmtv.New()
+	path := "/library/" + rel
+	parsed, ok := parser.Parse(path, sdk.ParseProbe{})
+	if !ok {
+		t.Fatalf("Parse(%q) refused", path)
+	}
+	title := parser.MediaTitle(path, sdk.ParseProbe{})
+	if title == "" {
+		title = parsed.Title
+	}
+	fields := map[string]string{"class": parsed.Class}
+	if parsed.Sequence != "" {
+		fields["sequence"] = parsed.Sequence
+	}
+	if parsed.Index > 0 {
+		fields["index"] = strconv.Itoa(parsed.Index)
+	}
+	if parsed.IndexEnd > 0 {
+		fields["index-end"] = strconv.Itoa(parsed.IndexEnd)
+	}
+	for _, f := range parser.ParseTypedMediaFields(path, sdk.ParseProbe{}) {
+		if f.Name == filmtv.AirDateField {
+			fields[f.Name] = f.Date.UTC().Format(time.DateOnly)
+		} else {
+			fields[f.Name] = f.Text
 		}
 	}
-	tmpl, err := filetemplate.Parse(template)
+	ctx := filetemplate.Context{
+		Title:        title,
+		VersionLabel: parsed.VersionLabel,
+		Ext:          strings.TrimPrefix(filepath.Ext(rel), "."),
+		MediaFields:  fields,
+	}
+	if parsed.Year > 0 {
+		ctx.Year = strconv.Itoa(parsed.Year)
+	}
+	if group := filmtv.LocalHydration(path); group.Episode {
+		ctx.Relations = seasonRel(group.SeriesTitle, strconv.Itoa(group.SeasonNumber))
+	}
+	return ctx, parsed
+}
+
+func presetRenderer(t *testing.T, id string) *sdk.PresetRenderer {
+	t.Helper()
+	r, err := filmtv.Bundle().FileManagement.PresetRenderer(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return tmpl
+	return r
 }
 
-func TestMixedDailyRoundTrip(t *testing.T) {
-	tmpl := mixedTemplate(t)
-	render := func(path string) string {
-		t.Helper()
-		parser := filmtv.New()
-		episode, ok := parser.Parse(path, sdk.ParseProbe{})
-		if !ok || episode.Class != "episode" || episode.Sequence != "" || episode.Index != 0 {
-			t.Fatalf("expected a dated episode: Parse(%q) = %+v", path, episode)
-		}
-		fields := make(map[string]string)
-		for _, f := range parser.ParseTypedMediaFields(path, sdk.ParseProbe{}) {
-			if f.Name == filmtv.AirDateField {
-				fields[f.Name] = f.Date.UTC().Format(time.DateOnly)
+func TestPresetsRenameAndRescan(t *testing.T) {
+	mixed := []string{"mixed-standard"}
+	numbered := []string{"mixed-standard", "tv-clean", "tv-detailed"}
+	for _, c := range []struct {
+		name, source, want string
+		presets            []string
+	}{
+		{"film", "Inception.2010.mkv", "Inception (2010)/Inception (2010).mkv", append(mixed, "movie-folder")},
+		{"named episode", "Breaking.Bad.S02E03.Bit.by.a.Dead.Bee.mkv",
+			"Breaking Bad/Season 02/Breaking Bad - S02E03 - Bit by a Dead Bee.mkv", numbered},
+		{"unnamed episode", "Breaking.Bad.S02E04.mkv", "Breaking Bad/Season 02/Breaking Bad - S02E04.mkv", numbered},
+		{"double episode", "Show.Name.S01E01-E02-E03.mkv", "Show Name/Season 01/Show Name - S01E01-E03.mkv", numbered},
+		{"special", "Show.Name.S00E01.Pilot.mkv", "Show Name/Season 00/Show Name - S00E01 - Pilot.mkv", numbered},
+		{"dated episode", "Synthetic Daily 2024-03-18.mkv",
+			"Synthetic Daily/Season 2024/Synthetic Daily - 2024-03-18.mkv", append(mixed, "tv-dated")},
+		{"absolute episode", "One Piece/One Piece - 012.mkv", "One Piece/Season 01/One Piece - 012.mkv",
+			append(numbered, "tv-absolute")},
+		{"absolute range", "One Piece/One Piece - 012-013.mkv", "One Piece/Season 01/One Piece - 012-013.mkv", numbered},
+		{"absolute episode in a season folder", "One Piece/Season 2/One Piece - 63.mkv",
+			"One Piece/Season 02/One Piece - 063.mkv", numbered},
+	} {
+		for _, id := range c.presets {
+			ctx, source := storedContext(t, c.source)
+			got, ok := presetRenderer(t, id).Render(ctx)
+			if !ok || got.Path != c.want {
+				t.Errorf("%s, %s: Render = %q, %v; want %q", c.name, id, got.Path, ok, c.want)
+				continue
+			}
+			again, renamed := storedContext(t, got.Path)
+			if second, ok := presetRenderer(t, id).Render(again); !ok || second.Path != got.Path {
+				t.Errorf("%s, %s: second Render = %q, %v; want %q", c.name, id, second.Path, ok, got.Path)
+			}
+			if renamed.Class != source.Class || renamed.Title != source.Title || renamed.Sequence != source.Sequence ||
+				renamed.Index != source.Index || renamed.IndexEnd != source.IndexEnd ||
+				renamed.AbsoluteOrdinal != source.AbsoluteOrdinal {
+				t.Errorf("%s, %s: rescan = %+v, want the identity of %+v", c.name, id, renamed, source)
 			}
 		}
-		return tmpl.Render(filetemplate.Context{Title: episode.Title, Ext: "mkv", MediaFields: fields}).Path
-	}
-	for _, date := range []string{"2024-03-18", "2024-03-19"} {
-		path := render("Synthetic Daily " + date + ".mkv")
-		if want := "Synthetic Daily - " + date + ".mkv"; path != want {
-			t.Fatalf("rendered %q, want %q", path, want)
-		}
-		if again := render(path); again != path {
-			t.Fatalf("second render = %q, want %q", again, path)
-		}
 	}
 }
 
-func TestMixedDefaultEpisodeRoundTrip(t *testing.T) {
-	tmpl := mixedTemplate(t)
-	parser := filmtv.New()
-	for i, token := range []string{"S02E03", "S02E04"} {
-		source := "Breaking.Bad." + token + ".mkv"
-		episode, ok := parser.Parse(source, sdk.ParseProbe{})
-		if !ok || episode.Title != "Breaking Bad" || episode.Sequence != "2" || episode.Index != i+3 {
-			t.Fatalf("Parse(%q) = %+v, ok=%t", source, episode, ok)
+func TestPresetsLeaveOtherClassesAlone(t *testing.T) {
+	film, _ := storedContext(t, "Inception.2010.mkv")
+	episode, _ := storedContext(t, "Breaking.Bad.S02E03.mkv")
+	orphan := episode
+	orphan.Relations = nil
+	for _, preset := range filmtv.Bundle().FileManagement.Presets {
+		if got, ok := presetRenderer(t, preset.ID).Render(orphan); ok {
+			t.Errorf("%s named an episode with no season: %q", preset.ID, got.Path)
 		}
-		path := tmpl.Render(filetemplate.Context{
-			Title:       episode.Title,
-			MediaFields: map[string]string{"index": strconv.Itoa(episode.Index)},
-			Relations:   seasonRel(episode.Title, episode.Sequence),
-			Ext:         "mkv",
-		}).Path
-		if want := "Breaking Bad/Season 02/Breaking Bad - " + token + ".mkv"; path != want {
-			t.Fatalf("rendered %q, want %q", path, want)
-		}
-		got, ok := parser.Parse(path, sdk.ParseProbe{})
-		if !ok || got.Class != "episode" || got.Title != episode.Title || got.Sequence != episode.Sequence || got.Index != episode.Index {
-			t.Fatalf("Parse(%q) = %+v, want identity of %+v", path, got, episode)
+	}
+	for _, c := range []struct {
+		id  string
+		ctx filetemplate.Context
+	}{{"movie-folder", episode}, {"movie-flat", episode}, {"tv-clean", film}, {"tv-absolute", episode}} {
+		if got, ok := presetRenderer(t, c.id).Render(c.ctx); ok {
+			t.Errorf("%s named a %s: %q", c.id, c.ctx.MediaFields["class"], got.Path)
 		}
 	}
 }
@@ -104,23 +154,24 @@ func TestFileManagementConformance(t *testing.T) {
 			Name:     "mixed-standard movie",
 			PresetID: "mixed-standard",
 			Context: filetemplate.Context{
-				Title: "Inception",
-				Year:  "2010",
-				Ext:   "mkv",
+				Title:       "Inception",
+				Year:        "2010",
+				Ext:         "mkv",
+				MediaFields: map[string]string{"class": "movie"},
 			},
-			WantPath: "Inception (2010).mkv",
+			WantPath: "Inception (2010)/Inception (2010).mkv",
 		},
 		{
 			Name:     "mixed-standard episode",
 			PresetID: "mixed-standard",
 			Context: filetemplate.Context{
-				Title:       "Breaking Bad",
-				MediaFields: map[string]string{"index": "1"},
+				Title:       "S01E01 · Pilot",
+				MediaFields: map[string]string{"class": "episode", "sequence": "1", "index": "1"},
 				Year:        "2008",
 				Ext:         "mkv",
 				Relations:   seasonRel("Breaking Bad", "1"),
 			},
-			WantPath: "Breaking Bad/Season 01/Breaking Bad (2008) - S01E01.mkv",
+			WantPath: "Breaking Bad/Season 01/Breaking Bad - S01E01.mkv",
 		},
 		{
 			Name:     "tv-clean full episode",
@@ -129,6 +180,8 @@ func TestFileManagementConformance(t *testing.T) {
 				Year: "2008",
 				Ext:  "mkv",
 				MediaFields: map[string]string{
+					"class":                  "episode",
+					"sequence":               "1",
 					"index":                  "1",
 					filmtv.EpisodeTitleField: "Pilot",
 				},
@@ -140,7 +193,7 @@ func TestFileManagementConformance(t *testing.T) {
 			Name:     "tv-clean optional blocks collapse",
 			PresetID: "tv-clean",
 			Context: filetemplate.Context{
-				MediaFields: map[string]string{"index": "12"},
+				MediaFields: map[string]string{"class": "episode", "sequence": "2", "index": "12"},
 				Ext:         "mp4",
 				Relations:   seasonRel("Andor", "2"),
 			},
@@ -155,6 +208,8 @@ func TestFileManagementConformance(t *testing.T) {
 				VersionLabel: "1080p",
 				Ext:          "mkv",
 				MediaFields: map[string]string{
+					"class":                  "episode",
+					"sequence":               "1",
 					"index":                  "3",
 					filmtv.EpisodeTitleField: "33",
 					"network":                "Syfy",
@@ -169,9 +224,9 @@ func TestFileManagementConformance(t *testing.T) {
 			Context: filetemplate.Context{
 				Ext:         "mkv",
 				PartOrdinal: "2",
+				MediaFields: map[string]string{"class": "episode"},
 				Relations:   seasonRel("Battlestar Galactica", "1"),
 			},
-			WantPath:            "Battlestar Galactica/Season 01/Battlestar Galactica - S01E.mkv",
 			WantMissingRequired: true,
 		},
 		{
@@ -181,6 +236,7 @@ func TestFileManagementConformance(t *testing.T) {
 				Year: "2024",
 				Ext:  "mkv",
 				MediaFields: map[string]string{
+					"class":                  "episode",
 					filmtv.AirDateField:      "2024-03-18",
 					filmtv.EpisodeTitleField: "Guest: Interview",
 				},
@@ -196,6 +252,7 @@ func TestFileManagementConformance(t *testing.T) {
 				Year:         "1982",
 				VersionLabel: "Final Cut",
 				Ext:          "mkv",
+				MediaFields:  map[string]string{"class": "movie"},
 			},
 			WantPath: "Blade Runner (1982)/Blade Runner (1982) - Final Cut.mkv",
 		},
@@ -203,8 +260,9 @@ func TestFileManagementConformance(t *testing.T) {
 			Name:     "movie-folder without optional year or version",
 			PresetID: "movie-folder",
 			Context: filetemplate.Context{
-				Title: "Solo: A Film",
-				Ext:   "mkv",
+				Title:       "Solo: A Film",
+				Ext:         "mkv",
+				MediaFields: map[string]string{"class": "movie"},
 			},
 			WantPath: "Solo - A Film/Solo - A Film.mkv",
 		},
@@ -212,11 +270,33 @@ func TestFileManagementConformance(t *testing.T) {
 			Name:     "movie-flat standard",
 			PresetID: "movie-flat",
 			Context: filetemplate.Context{
-				Title: "Inception",
-				Year:  "2010",
-				Ext:   "mkv",
+				Title:       "Inception",
+				Year:        "2010",
+				Ext:         "mkv",
+				MediaFields: map[string]string{"class": "movie"},
 			},
 			WantPath: "Inception (2010).mkv",
+		},
+		{
+			Name:     "mixed-standard absolute episode",
+			PresetID: "mixed-standard",
+			Context: filetemplate.Context{
+				Title:       "E12",
+				Ext:         "mkv",
+				MediaFields: map[string]string{"class": "episode", "index": "12"},
+				Relations:   seasonRel("One Piece", "1"),
+			},
+			WantPath: "One Piece/Season 01/One Piece - 012.mkv",
+		},
+		{
+			Name:     "mixed-standard episode with no season",
+			PresetID: "mixed-standard",
+			Context: filetemplate.Context{
+				Title:       "S01E01",
+				Ext:         "mkv",
+				MediaFields: map[string]string{"class": "episode", "sequence": "1", "index": "1"},
+			},
+			WantMissingRequired: true,
 		},
 	})
 }
@@ -376,53 +456,4 @@ func TestYearlessMovieVersionRoundTrip(t *testing.T) {
 			t.Fatalf("Parse(%q) = %+v, ok=%t", title, got, ok)
 		}
 	}
-}
-
-func TestEpisodePresetsRenameAndParse(t *testing.T) {
-	parser := filmtv.New()
-	source := "Show.Name.S01E01-E02-E03.mkv"
-	episode, ok := parser.Parse(source, sdk.ParseProbe{})
-	if !ok || episode.Index != 1 || episode.IndexEnd != 3 {
-		t.Fatalf("Parse(%q) = %+v, ok=%t", source, episode, ok)
-	}
-	for _, id := range []string{"mixed-standard", "tv-clean", "tv-detailed"} {
-		for _, extra := range []map[string]string{nil, {filmtv.EpisodeTitleField: "Pilot", "network": "Syfy"}} {
-			fields := map[string]string{
-				"index":     strconv.Itoa(episode.Index),
-				"index-end": strconv.Itoa(episode.IndexEnd),
-			}
-			for name, value := range extra {
-				fields[name] = value
-			}
-			path := presetTemplate(t, id).Render(filetemplate.Context{
-				Title:       episode.Title,
-				MediaFields: fields,
-				Relations:   seasonRel(episode.Title, episode.Sequence),
-				Ext:         "mkv",
-			}).Path
-			got, ok := parser.Parse(path, sdk.ParseProbe{})
-			if !ok || got.Class != "episode" || got.Title != episode.Title || got.Sequence != "1" || got.Index != 1 || got.IndexEnd != 3 {
-				t.Fatalf("%s: Parse(%q) = %+v, ok=%t", id, path, got, ok)
-			}
-		}
-	}
-}
-
-func TestTVDatedRenameAndParse(t *testing.T) {
-	parser := filmtv.New()
-	path := presetTemplate(t, "tv-dated").Render(filetemplate.Context{
-		MediaFields: map[string]string{filmtv.AirDateField: "2024-03-18", filmtv.EpisodeTitleField: "Guest"},
-		Relations:   seasonRel("Synthetic Daily", "29"),
-		Ext:         "mkv",
-	}).Path
-	got, ok := parser.Parse(path, sdk.ParseProbe{})
-	if !ok || got.Class != "episode" || got.Title != "Synthetic Daily" {
-		t.Fatalf("Parse(%q) = %+v, ok=%t", path, got, ok)
-	}
-	for _, f := range parser.ParseTypedMediaFields(path, sdk.ParseProbe{}) {
-		if f.Name == filmtv.AirDateField && f.Date.UTC().Format(time.DateOnly) == "2024-03-18" {
-			return
-		}
-	}
-	t.Fatalf("no air date parsed from %q", path)
 }

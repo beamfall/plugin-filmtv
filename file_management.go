@@ -2,12 +2,17 @@ package filmtv
 
 import sdk "github.com/beamfall/plugin-sdk"
 
+// filmFolderTemplate names a film in a folder of its own.
+const filmFolderTemplate = "{title}[ ({year})]/{title}[ ({year})][ - {versionLabel}][ - cd{partOrdinal}].{ext}"
+
 // fileManagementSpec declares the Film & TV library naming presets, companion
 // sidecars, tag writeback mappings, and disk hygiene rules.
 //
 // A film with no year keeps only the release labels the parser knows through a
 // rename: a free-form custom label on it reads as title text.
 func fileManagementSpec() *sdk.FileManagementSpec {
+	film := func() map[string]string { return map[string]string{"class": "movie"} }
+	episode := func() map[string]string { return map[string]string{"class": "episode"} }
 	return &sdk.FileManagementSpec{
 		StorageBacked:  true,
 		FolderUnitMode: "dedicated-media-dir",
@@ -17,8 +22,12 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				DisplayName: sdk.LocaleString{"en": "Mixed Standard", "fr": "Mixte (standard)"},
 				FamilyScope: "mixed",
 				MediaClass:  "video",
-				Template:    "[{rel.season-episode.season-of.title}/][Season {rel.season-episode.number|pad:2}/]{title}[ ({year})][ - S{rel.season-episode.number|pad:2}E{media.index|pad:2}][-E{media.index-end|pad:2}][ - {media.air-date|iso}][ - {versionLabel}][ - cd{partOrdinal}].{ext}",
+				Template:    filmFolderTemplate,
 				Default:     true,
+				// An episode's title is its code and name, so episodes are
+				// named by the TV patterns.
+				AppliesWhen:  film(),
+				Alternatives: []string{"tv-clean", "tv-dated"},
 			},
 			{
 				ID:          "tv-clean",
@@ -26,6 +35,9 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				FamilyScope: "tvshows",
 				MediaClass:  "video",
 				Template:    "{rel.season-episode.season-of.title}/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - S{rel.season-episode.number|pad:2}E{media.index|pad:2}[-E{media.index-end|pad:2}][ - {media.episode-title}][ - {versionLabel}].{ext}",
+
+				AppliesWhen:  episode(),
+				Alternatives: []string{"tv-absolute"},
 			},
 			{
 				ID:          "tv-detailed",
@@ -33,6 +45,19 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				FamilyScope: "tvshows",
 				MediaClass:  "video",
 				Template:    "{rel.season-episode.season-of.title}[ - {media.network}]/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - S{rel.season-episode.number|pad:2}E{media.index|pad:2}[-E{media.index-end|pad:2}][ - {media.episode-title}][ - {versionLabel}].{ext}",
+
+				AppliesWhen:  episode(),
+				Alternatives: []string{"tv-absolute"},
+			},
+			{
+				ID:          "tv-absolute",
+				DisplayName: sdk.LocaleString{"en": "TV Absolute Numbering", "fr": "Séries (numérotation continue)"},
+				FamilyScope: "tvshows",
+				MediaClass:  "video",
+				Template:    "{rel.season-episode.season-of.title}/Season {rel.season-episode.number|pad:2}/{rel.season-episode.season-of.title} - {media.index|pad:3}[-{media.index-end|pad:3}][ - {media.episode-title}][ - {versionLabel}].{ext}",
+				// An absolute-numbered episode has neither a season number of
+				// its own nor an air date.
+				AppliesWhen: map[string]string{"class": "episode", "sequence": "", AirDateField: ""},
 			},
 			{
 				ID:          "tv-dated",
@@ -40,13 +65,15 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				FamilyScope: "tvshows",
 				MediaClass:  "video",
 				Template:    "{rel.season-episode.season-of.title}/Season {media.air-date|year}/{rel.season-episode.season-of.title} - {media.air-date|iso}[ - {media.episode-title}][ - {versionLabel}].{ext}",
+				AppliesWhen: episode(),
 			},
 			{
 				ID:          "movie-folder",
 				DisplayName: sdk.LocaleString{"en": "Movie Folder", "fr": "Film (dossier)"},
 				FamilyScope: "films",
 				MediaClass:  "video",
-				Template:    "{title}[ ({year})]/{title}[ ({year})][ - {versionLabel}][ - cd{partOrdinal}].{ext}",
+				Template:    filmFolderTemplate,
+				AppliesWhen: film(),
 			},
 			{
 				ID:          "movie-flat",
@@ -54,6 +81,7 @@ func fileManagementSpec() *sdk.FileManagementSpec {
 				FamilyScope: "films",
 				MediaClass:  "video",
 				Template:    "{title}[ ({year})][ - {versionLabel}][ - cd{partOrdinal}].{ext}",
+				AppliesWhen: film(),
 			},
 		},
 		CompanionSidecars: []sdk.CompanionSidecarSpec{

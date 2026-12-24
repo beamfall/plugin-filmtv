@@ -204,6 +204,10 @@ func Bundle() sdk.Bundle {
 			// Last episode of a multi-episode file (ParsedMedia.IndexEnd).
 			{Name: "index-end", Type: "number",
 				Label: sdk.LocaleString{"en": "Last episode number", "fr": "Numéro du dernier épisode"}},
+			// Season number as parsed from the name (ParsedMedia.Sequence),
+			// absent for an absolute-numbered or dated episode.
+			{Name: "sequence", Type: "number",
+				Label: sdk.LocaleString{"en": "Season number", "fr": "Numéro de saison"}},
 			// Production status: Returning/Ended/Canceled —
 			// display data written verbatim from TMDB's `status`.
 			{Name: "production-status", Type: "text", Filterable: true,

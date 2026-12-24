@@ -19,5 +19,6 @@ as films, and a numbered preset turned absolute episode 012 into `S01E12`.
 
 ## Impact
 
-Requires plugin-sdk `v0.7.15` (`Alternatives`, `AppliesWhen`). A host on an
-earlier SDK ignores both on the compiled-in bundle.
+Requires plugin-sdk `v0.7.15` (`Alternatives`, `AppliesWhen`). A host that does
+not select presets would name episodes with the film pattern, so Core takes this
+release together with its selection change.
