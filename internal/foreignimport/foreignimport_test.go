@@ -820,3 +820,26 @@ func TestOpenReadOnlyWALCopyInReadOnlyFolder(t *testing.T) {
 		t.Fatalf("n = %d, err = %v", n, err)
 	}
 }
+
+func TestStreamPlexWatchRowsStopsOnVisitorError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plex.db")
+	execFixture(t, path,
+		`CREATE TABLE media_parts (file TEXT, media_item_id INT)`,
+		`CREATE TABLE media_items (id INT, duration INT, metadata_item_id INT)`,
+		`CREATE TABLE metadata_items (id INT, guid TEXT)`,
+		`CREATE TABLE metadata_item_settings (guid TEXT, view_offset INT, view_count INT, last_viewed_at INT)`,
+		`INSERT INTO media_parts VALUES ('/a.mkv', 1), ('/b.mkv', 1)`,
+		`INSERT INTO media_items VALUES (1, 1000, 1)`,
+		`INSERT INTO metadata_items VALUES (1, 'g')`,
+		`INSERT INTO metadata_item_settings VALUES ('g', 500, 0, 0)`,
+	)
+	stop := errors.New("stop")
+	visited := 0
+	err := StreamPlexWatchRows(t.Context(), path, func(WatchRow) error {
+		visited++
+		return stop
+	})
+	if !errors.Is(err, stop) || visited != 1 {
+		t.Fatalf("visited = %d, err = %v", visited, err)
+	}
+}
