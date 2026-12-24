@@ -340,7 +340,13 @@ func TestMoviePartsRoundTrip(t *testing.T) {
 func TestYearlessMovieVersionRoundTrip(t *testing.T) {
 	parser := filmtv.New()
 	for _, id := range []string{"mixed-standard", "movie-folder", "movie-flat"} {
-		for _, version := range []string{"Final Cut", "Director's Cut", "Director’s Cut", "Extended", "Special Edition", "4K Remastered", "1080p"} {
+		for _, version := range []string{
+			"Criterion", "Criterion Collection", "Open Matte", "Remastered", "4K Remaster", "4K Remastered",
+			"Restored", "Unrated", "Uncut", "Extended", "Extended Cut", "Theatrical", "Director's Cut",
+			"Director’s Cut", "Unrated Director's Cut", "Final Cut", "Special Edition", "25th Anniversary Edition",
+			"Anniversary Edition", "Collector's Edition", "Ultimate Edition", "IMAX", "Black and White",
+			"Fan Edit", "Hybrid", "2160p", "1080p", "720p", "480i", "4K",
+		} {
 			for _, part := range []string{"", "2"} {
 				path := presetTemplate(t, id).Render(filetemplate.Context{
 					Title:        "Heat",
@@ -360,10 +366,15 @@ func TestYearlessMovieVersionRoundTrip(t *testing.T) {
 	if !ok || long.VersionLabel != "" {
 		t.Fatalf("Parse = %+v, ok=%t", long, ok)
 	}
-	// A subtitle is not a version.
-	got, ok := parser.Parse("Spider-Man - Homecoming.mkv", sdk.ParseProbe{})
-	if !ok || got.Title != "Spider-Man - Homecoming" || got.VersionLabel != "" {
-		t.Fatalf("Parse = %+v, ok=%t", got, ok)
+	// A subtitle is not a version, even one holding a label word.
+	for _, title := range []string{
+		"Spider-Man - Homecoming", "Heat - Criterion of Truth", "Heat - In the Cut", "Heat - Open Season",
+		"Heat - Black", "Heat - Hybrid Theory", "Heat - The Final Edition", "Heat - 25th Hour",
+	} {
+		got, ok := parser.Parse(title+".mkv", sdk.ParseProbe{})
+		if !ok || got.Title != title || got.VersionLabel != "" {
+			t.Fatalf("Parse(%q) = %+v, ok=%t", title, got, ok)
+		}
 	}
 }
 

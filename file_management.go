@@ -4,6 +4,9 @@ import sdk "github.com/beamfall/plugin-sdk"
 
 // fileManagementSpec declares the Film & TV library naming presets, companion
 // sidecars, tag writeback mappings, and disk hygiene rules.
+//
+// A film with no year keeps only the release labels the parser knows through a
+// rename: a free-form custom label on it reads as title text.
 func fileManagementSpec() *sdk.FileManagementSpec {
 	return &sdk.FileManagementSpec{
 		StorageBacked:  true,

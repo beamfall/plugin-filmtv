@@ -528,8 +528,7 @@ func parseStem(path, name string) (nameParse, bool) {
 	if !isEpisode && parsed.Year == 0 && cut == len(name) && nearestLibraryFolder(filepath.Dir(path)) != "tv" {
 		if at := strings.LastIndex(name, " - "); at > titleStart {
 			label := strings.TrimSpace(name[at+len(" - "):])
-			key := asciiLower(label)
-			if (yearlessVersions[key] || endsInEditionWord(key)) && len(label) <= sdk.MaxVersionLabelLen && sdk.ValidVersionLabel(label) {
+			if isYearlessVersion(label) && len(label) <= sdk.MaxVersionLabelLen && sdk.ValidVersionLabel(label) {
 				parsed.VersionLabel = label
 				name, lower, cut = name[:at], lower[:at], at
 			}
@@ -857,23 +856,43 @@ func latinTitleFirst(title, a, b string) (string, string) {
 // Edition", "4K Remastered").
 var editionWords = map[string]bool{"cut": true, "edition": true, "version": true, "remaster": true, "remastered": true}
 
-// yearlessVersions are the version labels read on a film with no year,
-// besides those ending in an editionWords word. With no year, nothing else
-// separates a label from a subtitle ("Spider-Man - Homecoming"), so no other
-// text is taken.
-var yearlessVersions = map[string]bool{
-	"extended": true, "theatrical": true, "uncut": true, "unrated": true, "imax": true,
-	"2160p": true, "1080p": true, "720p": true, "480p": true, "4k": true,
+// versionPhrases are the release labels read on a film with no year, besides
+// editionTags and resolutions. With no year, nothing else separates a label
+// from a subtitle ("Spider-Man - Homecoming"), so no other text is taken.
+var versionPhrases = map[string]bool{
+	"director's cut": true, "directors cut": true, "final cut": true,
+	"theatrical": true, "theatrical cut": true, "extended cut": true, "extended edition": true,
+	"special edition": true, "anniversary edition": true, "collector's edition": true,
+	"collectors edition": true, "ultimate edition": true,
+	"criterion": true, "criterion collection": true, "open matte": true,
+	"remaster": true, "restored": true, "black and white": true, "fan edit": true,
+	"hybrid": true, "4k": true, "uhd": true,
 }
 
-// endsInEditionWord reports whether the last word of s, in lower case, is one
-// of editionWords. A word is a run of letters, digits and apostrophes
-// ("4K-Remastered" ends in "remastered").
-func endsInEditionWord(s string) bool {
-	words := strings.FieldsFunc(s, func(r rune) bool {
-		return r != '\'' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	})
-	return len(words) > 0 && editionWords[words[len(words)-1]]
+// reOrdinal is the count before an anniversary edition ("25th").
+var reOrdinal = regexp.MustCompile(`^\d+(?:st|nd|rd|th)$`)
+
+// isYearlessVersion reports whether the whole of label is made of release
+// labels ("Criterion", "4K Remaster", "Unrated Director's Cut").
+func isYearlessVersion(label string) bool {
+	words := strings.Fields(strings.ReplaceAll(asciiLower(label), "’", "'"))
+	for i := 0; i < len(words); {
+		if reOrdinal.MatchString(words[i]) && i+1 < len(words) && words[i+1] == "anniversary" {
+			i++
+		}
+		n := len(words) - i
+		for ; n > 0; n-- {
+			phrase := strings.Join(words[i:i+n], " ")
+			if versionPhrases[phrase] || editionTags[phrase] || reResolution.MatchString(phrase) {
+				break
+			}
+		}
+		if n == 0 {
+			return false
+		}
+		i += n
+	}
+	return len(words) > 0
 }
 
 // isTitleQualifier reports whether s, the text in parentheses at the end of
@@ -889,7 +908,12 @@ func isTitleQualifier(s string) bool {
 	if _, ok := releaseWords[lower]; ok {
 		return true
 	}
-	return endsInEditionWord(lower)
+	// A word is a run of letters, digits and apostrophes ("4K-Remastered"
+	// ends in "remastered").
+	words := strings.FieldsFunc(lower, func(r rune) bool {
+		return r != '\'' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	return len(words) > 0 && editionWords[words[len(words)-1]]
 }
 
 // letterScripts reports whether s has a Latin letter and whether it has a
