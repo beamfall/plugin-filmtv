@@ -439,3 +439,40 @@ func TestContradictingRegionCodesBelowAutoApply(t *testing.T) {
 		}
 	}
 }
+
+// A title that breaks its words elsewhere than the provider's is the same
+// title: it used to share no word with it and score 0, so the file could not
+// even be reviewed against the right candidate.
+func TestWordBreaksDoNotHideATitle(t *testing.T) {
+	scorer := filmtv.NewScorer()
+	for _, tc := range []struct {
+		class, file, provider string
+		year                  int
+	}{
+		{"movie", "Spiderman", "Spider-Man", 2002},
+		{"movie", "Ironman", "Iron Man", 2008},
+		{"movie", "Walle", "WALL·E", 2008},
+		{"episode", "SWAT", "S.W.A.T.", 2017},
+		{"episode", "MASH", "M*A*S*H", 1972},
+		{"episode", "911", "9-1-1", 2018},
+	} {
+		parsed := sdk.ParsedMedia{Title: tc.file, Class: tc.class, Year: tc.year}
+		if tc.class == "episode" {
+			parsed.Sequence, parsed.Index = "1", 1
+		}
+		joined := scorer.Score(sdk.Candidate{Title: tc.provider, Year: tc.year}, parsed)
+		if joined < filmtv.AutoApplyThreshold {
+			t.Errorf("%q vs %q (%d) = %v, want at least %v", tc.file, tc.provider, tc.year, joined, filmtv.AutoApplyThreshold)
+		}
+		if exact := scorer.Score(sdk.Candidate{Title: tc.file, Year: tc.year}, parsed); exact <= joined {
+			t.Errorf("exact %q = %v, want above the joined match %v", tc.file, exact, joined)
+		}
+		parsed.Year = 0
+		if got := scorer.Score(sdk.Candidate{Title: tc.provider, Year: tc.year}, parsed); got >= filmtv.AutoApplyThreshold || got < 0.5 {
+			t.Errorf("%q vs %q without a year = %v, want review range [0.5, %v)", tc.file, tc.provider, got, filmtv.AutoApplyThreshold)
+		}
+	}
+	if got := scorer.Score(sdk.Candidate{Title: "Spider-Man", Year: 2002}, sdk.ParsedMedia{Title: "Spiderman", Class: "movie", Year: 1977}); got >= filmtv.AutoApplyThreshold {
+		t.Errorf("another year's film = %v, want below %v", got, filmtv.AutoApplyThreshold)
+	}
+}
