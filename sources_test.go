@@ -196,7 +196,7 @@ func TestPlexSharedGUIDResumeAndAccountlessCollections(t *testing.T) {
 	})
 	source := newPlexSource(path, nil)
 	accounts, err := source.ItemsBySourceUser(t.Context())
-	if err != nil || len(accounts["Alice#1"]) != 3 || len(accounts["Bob#2"]) != 3 {
+	if err != nil || watchItems(accounts["Alice#1"]) != 3 || watchItems(accounts["Bob#2"]) != 3 {
 		t.Fatalf("duplicate parts multiplied account settings: Alice=%d Bob=%d err=%v", len(accounts["Alice#1"]), len(accounts["Bob#2"]), err)
 	}
 	var resumed []sdk.ForeignItem
@@ -273,7 +273,9 @@ func TestPlexSourceItemsBySourceUser(t *testing.T) {
 	want["Alice#1"] = append(want["Alice#1"], sdk.ForeignItem{
 		Path: "/zero-rated.mkv", Rating: sdk.Rating{Present: true, Value: 0, Scale: 10},
 	})
-	want["Alice#1"] = append(want["Alice#1"], collections...)
+	for account, items := range want {
+		want[account] = append(items, collections...)
+	}
 	if len(got) != len(want) {
 		t.Fatalf("ItemsBySourceUser returned %d accounts, want %d", len(got), len(want))
 	}
@@ -372,12 +374,8 @@ func TestPlexSourceItemsBySourceUser(t *testing.T) {
 			t.Fatal(err)
 		}
 		for account := range want {
-			var wantCollections []sdk.ForeignItem
-			if account == "Alice#1" {
-				wantCollections = collections
-			}
-			if !reflect.DeepEqual(items[account], wantCollections) {
-				t.Errorf("collection items for %s = %#v, want %#v", account, items[account], wantCollections)
+			if !reflect.DeepEqual(items[account], collections) {
+				t.Errorf("collection items for %s = %#v, want %#v", account, items[account], collections)
 			}
 		}
 		if legacy, err := collectFilmTVStream(source); err != nil || len(legacy) != 0 {
@@ -502,7 +500,7 @@ func TestJellyfinAndEmbySourcesItemsBySourceUser(t *testing.T) {
 		want       map[string][]sdk.ForeignItem
 	}{
 		{name: "jellyfin all", source: NewJellyfinSourceForCategories(jellyfinPath, all), categories: all, want: map[string][]sdk.ForeignItem{
-			"owner#U1": {watched, {Path: "/b.mkv", Rating: sdk.Rating{Present: true, Value: 7.5, Scale: 10}, Favorite: true}},
+			"owner#U1": {watched, {Path: "/b.mkv", Rating: sdk.Rating{Present: true, Value: 7.5, Scale: 10}, Favorite: true}, jellyfinMember},
 			"idle#U2":  {jellyfinMember},
 		}},
 		{name: "jellyfin ratings", source: NewJellyfinSourceForCategories(jellyfinPath, []string{sdk.CategoryRatings}),
@@ -564,4 +562,13 @@ func TestEmbySourceFavoritesGatedOnWatchState(t *testing.T) {
 	if len(got["#1"]) != 1 || !got["#1"][0].Favorite || got["#1"][0].Path != "/fav.mkv" {
 		t.Fatalf("Emby favorites = %#v, want /fav.mkv Favorite=true", got)
 	}
+}
+
+func watchItems(items []sdk.ForeignItem) (n int) {
+	for _, item := range items {
+		if !item.CollectionMember.Present {
+			n++
+		}
+	}
+	return n
 }

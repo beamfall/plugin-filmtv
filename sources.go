@@ -127,7 +127,7 @@ func (s multiUserSource) Categories() []string {
 // ItemsBySourceUser supplies Core with account-specific playback state, ratings
 // and favourites. The SDK has no favourites category, so favourites travel with
 // the ratings category (CORE-2895).
-// Library-wide collections are attached once, to the first sorted source user.
+// Library-wide collection memberships are available under each source-user key.
 func (s multiUserSource) ItemsBySourceUser(ctx context.Context) (map[string][]sdk.ForeignItem, error) {
 	watchSelected := s.categories == nil || slices.Contains(s.categories, sdk.CategoryWatchState)
 	ratingsSelected := slices.Contains(s.categories, sdk.CategoryRatings)
@@ -156,29 +156,19 @@ func (s multiUserSource) ItemsBySourceUser(ctx context.Context) (map[string][]sd
 			},
 		})
 	}
-	accountKeys := make([]string, 0, len(accounts))
-	for account := range accounts {
-		accountKeys = append(accountKeys, account)
-	}
-	slices.Sort(accountKeys)
 	byUser := make(map[string][]sdk.ForeignItem, len(accounts))
 	if len(accounts) == 0 && len(collectionItems) > 0 {
 		// Use the existing unnamed source-user key when there is no account
 		// to carry the library-wide memberships.
 		byUser["#"] = collectionItems
 	}
-	for idx, account := range accountKeys {
-		rows := accounts[account]
+	for account, rows := range accounts {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		extra := 0
-		if idx == 0 {
-			extra = len(collectionItems)
-		}
 		var items []sdk.ForeignItem
-		if len(rows)+extra > 0 {
-			items = make([]sdk.ForeignItem, 0, len(rows)+extra)
+		if len(rows)+len(collectionItems) > 0 {
+			items = make([]sdk.ForeignItem, 0, len(rows)+len(collectionItems))
 		}
 		for _, row := range rows {
 			if err := ctx.Err(); err != nil {
@@ -194,10 +184,7 @@ func (s multiUserSource) ItemsBySourceUser(ctx context.Context) (map[string][]sd
 			item.Favorite = row.Favorite
 			items = append(items, item)
 		}
-		if idx == 0 && len(collectionItems) > 0 {
-			items = append(items, collectionItems...)
-		}
-		byUser[account] = items
+		byUser[account] = append(items, collectionItems...)
 	}
 	return byUser, nil
 }
