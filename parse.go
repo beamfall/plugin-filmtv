@@ -528,7 +528,8 @@ func parseStem(path, name string) (nameParse, bool) {
 	if !isEpisode && parsed.Year == 0 && cut == len(name) && nearestLibraryFolder(filepath.Dir(path)) != "tv" {
 		if at := strings.LastIndex(name, " - "); at > titleStart {
 			label := strings.TrimSpace(name[at+len(" - "):])
-			if key := asciiLower(label); yearlessVersions[key] || endsInEditionWord(key) {
+			key := asciiLower(label)
+			if (yearlessVersions[key] || endsInEditionWord(key)) && len(label) <= sdk.MaxVersionLabelLen && sdk.ValidVersionLabel(label) {
 				parsed.VersionLabel = label
 				name, lower, cut = name[:at], lower[:at], at
 			}

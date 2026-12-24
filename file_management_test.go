@@ -3,6 +3,7 @@ package filmtv_test
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -353,6 +354,11 @@ func TestYearlessMovieVersionRoundTrip(t *testing.T) {
 				}
 			}
 		}
+	}
+	// A suffix too long for a version label stays in the title.
+	long, ok := parser.Parse("Heat - "+strings.Repeat("Long ", sdk.MaxVersionLabelLen/5+1)+"Cut.mkv", sdk.ParseProbe{})
+	if !ok || long.VersionLabel != "" {
+		t.Fatalf("Parse = %+v, ok=%t", long, ok)
 	}
 	// A subtitle is not a version.
 	got, ok := parser.Parse("Spider-Man - Homecoming.mkv", sdk.ParseProbe{})
