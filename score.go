@@ -451,6 +451,8 @@ func normalizeTitle(s string) string {
 			// Elsewhere the mark makes a different letter (kana voicing,
 			// "ガンダム" is not "カンタム"): it stays with its letter.
 			b.WriteRune(r)
+		case plainLetters[r] != "":
+			b.WriteString(plainLetters[r])
 		case r == '&':
 			// "Key & Peele" and "Key and Peele" are one title.
 			b.WriteString(" and ")
@@ -476,6 +478,13 @@ func normalizeTitle(s string) string {
 		joined = append(joined, w)
 	}
 	return strings.Join(joined, " ")
+}
+
+// plainLetters spells the Latin letters that have no accent to drop the way
+// release names write them ("Kobenhavn" for "København", "Strasse" for
+// "Straße"): Unicode does not decompose them.
+var plainLetters = map[rune]string{
+	'ß': "ss", 'æ': "ae", 'œ': "oe", 'ø': "o", 'ł': "l", 'đ': "d", 'ð': "d", 'þ': "th", 'ı': "i",
 }
 
 // foldsAccents reports whether a combining mark on base is an accent a
