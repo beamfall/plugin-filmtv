@@ -58,10 +58,10 @@ const regionFoldScore = 0.9
 
 // joinedWordsScore is the title similarity of two titles that differ only in
 // where their words break ("Spiderman" and "Spider-Man", "SWAT" and
-// "S.W.A.T.", "MASH" and "M*A*S*H"). With the exact year it auto-applies;
-// without a year it stays below AutoApplyThreshold, and an exactly spelled
-// candidate outranks it.
-const joinedWordsScore = 0.95
+// "S.W.A.T.", "MASH" and "M*A*S*H"). Only the exact year lifts it over
+// AutoApplyThreshold: a missing year or one a year off leaves it for review, and
+// an exactly spelled candidate outranks it.
+const joinedWordsScore = 0.855
 
 // originMismatchScore is the title similarity of a series whose filename names
 // a country the candidate's origin countries do not include ("The Office US"

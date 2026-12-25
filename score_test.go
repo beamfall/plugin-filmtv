@@ -467,6 +467,11 @@ func TestWordBreaksDoNotHideATitle(t *testing.T) {
 		if exact := scorer.Score(sdk.Candidate{Title: tc.file, Year: tc.year}, parsed); exact <= joined {
 			t.Errorf("exact %q = %v, want above the joined match %v", tc.file, exact, joined)
 		}
+		for _, year := range []int{0, tc.year - 1, tc.year + 1} {
+			if got := scorer.Score(sdk.Candidate{Title: tc.provider, Year: year}, parsed); got >= filmtv.AutoApplyThreshold {
+				t.Errorf("%q (%d) vs %q (%d) = %v, want below %v", tc.file, tc.year, tc.provider, year, got, filmtv.AutoApplyThreshold)
+			}
+		}
 		parsed.Year = 0
 		if got := scorer.Score(sdk.Candidate{Title: tc.provider, Year: tc.year}, parsed); got >= filmtv.AutoApplyThreshold || got < 0.5 {
 			t.Errorf("%q vs %q without a year = %v, want review range [0.5, %v)", tc.file, tc.provider, got, filmtv.AutoApplyThreshold)
