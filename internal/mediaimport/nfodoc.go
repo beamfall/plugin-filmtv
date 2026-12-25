@@ -79,9 +79,13 @@ var ErrNoNFORoot = errors.New("nfo: no root element")
 // ParseNFODocument reads every root element of a Kodi-family NFO. It is
 // tolerant: a malformed or truncated document returns the entries and fields
 // decoded before the fault, and an error only when nothing at all was read.
+// Documents exceeding maxNFOBytes return ErrNFOTooLarge.
 // The XML encoding declaration is honoured for ISO-8859-1 and Windows-1252.
 func ParseNFODocument(r io.Reader) ([]NFOEntry, error) {
 	roots, err := readNFOTree(r)
+	if errors.Is(err, ErrNFOTooLarge) {
+		return nil, err
+	}
 	var entries []NFOEntry
 	for _, root := range roots {
 		entry := entryFromNode(root)
@@ -100,9 +104,13 @@ func ParseNFODocument(r io.Reader) ([]NFOEntry, error) {
 }
 
 const (
+	maxNFOBytes = 4 << 20
 	maxNFODepth = 64
 	maxNFONodes = 50_000
 )
+
+// ErrNFOTooLarge reports an NFO document exceeding maxNFOBytes.
+var ErrNFOTooLarge = errors.New("nfo: document exceeds byte limit")
 
 // Both identification and hydration count every start element, including
 // unknown tags and subsequent roots, before accepting it.
@@ -131,10 +139,15 @@ type nfoNode struct {
 
 // readNFOTree decodes the document into root nodes, stopping at the first
 // syntax error, depth/node cap, or truncation and keeping what was built.
+// Documents exceeding maxNFOBytes return ErrNFOTooLarge.
 func readNFOTree(r io.Reader) ([]*nfoNode, error) {
-	br := bufio.NewReader(r)
+	limited := &io.LimitedReader{R: r, N: maxNFOBytes + 1}
+	br := bufio.NewReader(limited)
 	if bom, _ := br.Peek(3); bytes.Equal(bom, []byte{0xEF, 0xBB, 0xBF}) {
 		_, _ = br.Discard(3)
+	}
+	if limited.N == 0 {
+		return nil, ErrNFOTooLarge
 	}
 	decoder := xml.NewDecoder(br)
 	decoder.Strict = false
@@ -146,6 +159,9 @@ func readNFOTree(r io.Reader) ([]*nfoNode, error) {
 	for {
 		// RawToken, because Token closes unfinished elements itself.
 		token, err := decoder.RawToken()
+		if limited.N == 0 {
+			return nil, ErrNFOTooLarge
+		}
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				if len(stack) == 0 {
@@ -295,7 +311,7 @@ func entryFromNode(root *nfoNode) NFOEntry {
 				entry.Aired = d
 			}
 		case "runtime":
-			if v, ok := parseNumber(value); ok && v > 0 {
+			if v, ok := parseNumber(value); ok && v > 0 && v < float64(math.MaxInt) {
 				entry.RuntimeMinutes = int(v)
 			}
 		case "actor":
