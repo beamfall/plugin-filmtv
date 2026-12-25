@@ -321,3 +321,45 @@ func TestParseNFODocumentMarksMismatchedTagsPartial(t *testing.T) {
 		}
 	}
 }
+
+func TestParseNFODocumentByteAndNodeLimits(t *testing.T) {
+	const prefix = "<movie><plot>"
+	const suffix = "</plot></movie>"
+	exact := prefix + strings.Repeat("x", maxNFOBytes-len(prefix)-len(suffix)) + suffix
+	if entries, err := ParseNFODocument(strings.NewReader(exact)); err != nil || len(entries) != 1 || entries[0].Partial {
+		t.Fatalf("at maxNFOBytes: entries=%d err=%v, want 1 complete entry", len(entries), err)
+	}
+	over := exact + " "
+	if _, err := readNFOTree(strings.NewReader(over)); !errors.Is(err, ErrNFOTooLarge) {
+		t.Fatalf("readNFOTree over maxNFOBytes: err = %v, want ErrNFOTooLarge", err)
+	}
+	if entries, err := ParseNFODocument(strings.NewReader(over)); !errors.Is(err, ErrNFOTooLarge) || entries != nil {
+		t.Fatalf("ParseNFODocument over maxNFOBytes: entries=%v err=%v, want nil, ErrNFOTooLarge", entries, err)
+	}
+
+	many := "<movie>" + strings.Repeat("<tag/>", maxNFONodes) + "</movie>"
+	entries, err := ParseNFODocument(strings.NewReader(many))
+	if err != nil || len(entries) != 1 || !entries[0].Partial {
+		t.Fatalf("over maxNFONodes: entries=%v err=%v, want 1 Partial entry", entries, err)
+	}
+}
+
+func TestParseNFODocumentBoundsRuntimeMinutes(t *testing.T) {
+	for raw, want := range map[string]int{
+		"NaN":                 0,
+		"Inf":                 0,
+		"+Inf":                0,
+		"-Inf":                0,
+		"-5":                  0,
+		"0":                   0,
+		"1e20":                0,
+		"9223372036854775808": 0, // 2^63 overflows int64
+		"1e309":               0,
+		"95.5":                95,
+	} {
+		entry := parseOne(t, "<movie><runtime>"+raw+"</runtime></movie>")
+		if entry.RuntimeMinutes != want {
+			t.Errorf("runtime %q = %d, want %d", raw, entry.RuntimeMinutes, want)
+		}
+	}
+}
