@@ -56,6 +56,13 @@ const showLevelPenalty = 0.01
 // scores 1.0 and outranks it.
 const regionFoldScore = 0.9
 
+// joinedWordsScore is the title similarity of two titles that differ only in
+// where their words break ("Spiderman" and "Spider-Man", "SWAT" and
+// "S.W.A.T.", "MASH" and "M*A*S*H"). Only the exact year lifts it over
+// AutoApplyThreshold: a missing year or one a year off leaves it for review, and
+// an exactly spelled candidate outranks it.
+const joinedWordsScore = 0.855
+
 // originMismatchScore is the title similarity of a series whose filename names
 // a country the candidate's origin countries do not include ("The Office US"
 // against the UK series). It sits well under regionFoldScore so the wrong
@@ -279,8 +286,8 @@ func clampUnit(v float64) float64 {
 
 // titleScore is the normalized title similarity in [0,1]: exact match 1.0,
 // an episode's series title equal but for a country qualifier
-// regionFoldScore (1.0 when both carry the same one), whole-word containment
-// 0.85, else
+// regionFoldScore (1.0 when both carry the same one), equal but for word breaks
+// joinedWordsScore, whole-word containment 0.85, else
 // Jaccard token overlap. Either title blank yields 0. unique reports a match
 // that needs no year to auto-apply.
 func titleScore(parsed sdk.ParsedMedia, candTitle string, origin []string) (score float64, unique bool) {
@@ -319,6 +326,9 @@ func titleScore(parsed sdk.ParsedMedia, candTitle string, origin []string) (scor
 				return regionFoldScore, false
 			}
 		}
+	}
+	if strings.ReplaceAll(a, " ", "") == strings.ReplaceAll(b, " ", "") {
+		return joinedWordsScore, false
 	}
 	aWords, bWords := strings.Fields(a), strings.Fields(b)
 	if containsWords(aWords, bWords) || containsWords(bWords, aWords) {
