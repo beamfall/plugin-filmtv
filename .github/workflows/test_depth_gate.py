@@ -25,7 +25,7 @@ SDK_IF = "${{ inputs.sdk_ref != '' }}"
 FUZZ_IF = "${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}"
 CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 SETUP_GO_ACTION = "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5"
-LINT_ACTION = "golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a"
+LINT_ACTION = "golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6"
 PLUGIN_DIRECTORY = "beamfall-plugin-filmtv"
 REQUIRED_FUZZ_PAIRS = {
     (".", "FuzzParseFilename"),
@@ -501,7 +501,7 @@ EXPECTED_JOB_STEPS = {
         "bounded parser fuzz",
     ),
 }
-EXPECTED_WORKFLOW_FINGERPRINT = "5e9bb37cf234653b9393533e8a7073c40d5d56d4bea3d9cebd2c23f4bf099ee2"
+EXPECTED_WORKFLOW_FINGERPRINT = "76fcf168d53ac70376afe7318376f4cec462852f945e08641415c3edb7d7ae45"
 
 
 def workflow_fingerprint(document: dict[str, object]) -> str:
